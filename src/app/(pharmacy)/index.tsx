@@ -9,7 +9,6 @@ export default function PharmacyHome() {
   const [pharmacyData, setPharmacyData] = useState<any>(null);
 
   // Form State
-  const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [license, setLicense] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -38,8 +37,8 @@ export default function PharmacyHome() {
   };
 
   const handleSetupPharmacy = async () => {
-    if (!name || !address || !license) {
-      Alert.alert('Error', 'Please fill in all fields');
+    if (!address || !license) {
+      Alert.alert('Error', 'Please fill in all fields to complete your profile.');
       return;
     }
 
@@ -47,14 +46,13 @@ export default function PharmacyHome() {
     try {
       const { data, error } = await supabase
         .from('pharmacies')
-        .insert({
-          user_id: user?.id,
-          name,
+        .update({
           address,
           license_number: license,
-          // Placeholder location for now (e.g. Colombo)
+          // Placeholder location for now
           location: 'POINT(79.8612 6.9271)'
         })
+        .eq('user_id', user?.id)
         .select()
         .single();
 
@@ -77,22 +75,12 @@ export default function PharmacyHome() {
     );
   }
 
-  if (!pharmacyData) {
+  if (!pharmacyData || !pharmacyData.address) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.card}>
-          <Text style={styles.title}>Setup Your Pharmacy</Text>
-          <Text style={styles.subtitle}>Please provide your business details to continue.</Text>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Pharmacy Name</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. City Care Pharmacy"
-              value={name}
-              onChangeText={setName}
-            />
-          </View>
+          <Text style={styles.title}>Complete Setup</Text>
+          <Text style={styles.subtitle}>Please provide your business location and license number to continue.</Text>
 
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Address</Text>

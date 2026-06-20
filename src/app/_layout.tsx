@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '../services/supabase';
+import AnimatedSplashScreen from '../components/AnimatedSplashScreen';
 
 export default function RootLayout() {
   const { session, role, isLoading, setSession, setUser, setRole, setIsLoading } = useAuthStore();
@@ -54,8 +55,10 @@ export default function RootLayout() {
     }
   };
 
+  const [splashAnimationFinished, setSplashAnimationFinished] = useState(false);
+
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || !splashAnimationFinished) return;
 
     const inAuthGroup = segments[0] === '(auth)';
     
@@ -75,14 +78,10 @@ export default function RootLayout() {
         }
       }
     }
-  }, [session, role, segments, isLoading]);
+  }, [session, role, segments, isLoading, splashAnimationFinished]);
 
-  if (isLoading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#208AEF" />
-      </View>
-    );
+  if (isLoading || !splashAnimationFinished) {
+    return <AnimatedSplashScreen onAnimationEnd={() => setSplashAnimationFinished(true)} />;
   }
 
   return <Slot />;

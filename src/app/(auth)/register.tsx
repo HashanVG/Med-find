@@ -10,11 +10,15 @@ import {
   Alert,
   ActivityIndicator,
   ScrollView,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../../services/supabase';
 
 export default function RegisterScreen() {
+  // General State
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -22,15 +26,121 @@ export default function RegisterScreen() {
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
+  // Customer specific
+  const [phoneNumber, setPhoneNumber] = useState('');
+
+  // Pharmacy specific
+  const [pharmacyName, setPharmacyName] = useState('');
+  const [ownerNic, setOwnerNic] = useState('');
+  const [licenseUri, setLicenseUri] = useState<string | null>(null);
+
+  const renderCriterion = (label: string, isValid: boolean) => (
+    <View style={styles.criterionRow}>
+      <MaterialCommunityIcons 
+        name={isValid ? "check-circle" : "checkbox-blank-circle-outline"} 
+        size={16} 
+        color={isValid ? "#38A169" : "#A0AEC0"} 
+      />
+      <Text style={[styles.criterionText, isValid && styles.criterionTextValid]}>
+        {label}
+      </Text>
+    </View>
+  );
+
+  const pickImage = async () => {
+    let result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      quality: 0.8,
+    });
+
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      const asset = result.assets[0];
+      
+      // Client-side size check (if provided by the OS)
+      if (asset.fileSize && asset.fileSize > 10 * 1024 * 1024) {
+        Alert.alert('File Too Large', 'The license photo must be less than 10MB.');
+        return;
+      }
+      
+      setLicenseUri(asset.uri);
+    }
+  };
+
+  const uploadLicense = async (uri: string): Promise<string | null> => {
+    try {
+      const response = await fetch(uri);
+      const blob = await response.blob();
+      
+      // Fallback size check from the actual blob
+      if (blob.size > 10 * 1024 * 1024) {
+        Alert.alert('File Too Large', 'The license photo must be less than 10MB.');
+        return null;
+      }
+
+      const ext = uri.substring(uri.lastIndexOf('.') + 1) || 'jpg';
+      const fileName = `license_${Date.now()}.${ext}`;
+
+      const { data, error } = await supabase.storage
+        .from('licenses')
+        .upload(fileName, blob);
+
+      if (error) throw error;
+      
+      const { data: publicData } = supabase.storage
+        .from('licenses')
+        .getPublicUrl(fileName);
+        
+      return publicData.publicUrl;
+    } catch (e) {
+      console.error('Upload Error:', e);
+      return null;
+    }
+  };
+
   const handleRegister = async () => {
+    // 1. Basic validation
     if (!fullName || !email || !password) {
-      Alert.alert('Error', 'Please fill in all fields');
+      Alert.alert('Error', 'Please fill in all general required fields');
+      return;
+    }
+
+    if (role === 'customer' && !phoneNumber) {
+      Alert.alert('Error', 'Phone number is required for customers');
+      return;
+    }
+
+    if (role === 'pharmacy') {
+      if (!pharmacyName || !ownerNic || !phoneNumber || !licenseUri) {
+        Alert.alert('Error', 'Please fill in all Pharmacy required fields including the license photo');
+        return;
+      }
+    }
+
+    // Strict Password Validation
+    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
+    if (!passwordRegex.test(password)) {
+      Alert.alert(
+        'Weak Password', 
+        'Password must be at least 8 characters long and include lowercase, uppercase, numbers, and symbols.'
+      );
       return;
     }
 
     setLoading(true);
 
-    // 1. Create the user in Supabase Auth
+    // Upload image first if pharmacy
+    let finalLicenseUrl = null;
+    if (role === 'pharmacy' && licenseUri) {
+      finalLicenseUrl = await uploadLicense(licenseUri);
+      if (!finalLicenseUrl) {
+        Alert.alert('Upload Failed', 'Failed to upload the pharmacy license photo. Please try again.');
+        setLoading(false);
+        return;
+      }
+    }
+
+    // 2. Create the user in Supabase Auth
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
@@ -42,7 +152,7 @@ export default function RegisterScreen() {
       return;
     }
 
-    // 2. Add extra user metadata into public.users table
+    // 3. Add extra user metadata into public.users table
     if (data.user) {
       const { error: insertError } = await supabase
         .from('users')
@@ -50,15 +160,32 @@ export default function RegisterScreen() {
           id: data.user.id,
           full_name: fullName,
           role: role,
+          phone: phoneNumber || null,
         });
 
       if (insertError) {
         console.error('Error creating user record:', insertError);
         Alert.alert('Error', 'Failed to save user profile');
       }
+
+      // 4. Create Pharmacy record if role is pharmacy
+          if (role === 'pharmacy' && !insertError) {
+        const { error: pharmacyError } = await supabase
+          .from('pharmacies')
+          .insert({
+            user_id: data.user.id,
+            name: pharmacyName,
+            owner_nic: ownerNic,
+            license_file_url: finalLicenseUrl,
+          });
+
+        if (pharmacyError) {
+          console.error('Error creating pharmacy record:', pharmacyError);
+          Alert.alert('Error', 'Failed to save pharmacy details');
+        }
+      }
     }
     
-    // Assuming email confirmation is disabled or automatic login
     setLoading(false);
   };
 
@@ -90,11 +217,12 @@ export default function RegisterScreen() {
             </TouchableOpacity>
           </View>
 
+          {/* SHARED OR DYNAMIC FIELDS */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Full Name</Text>
+            <Text style={styles.label}>{role === 'pharmacy' ? "Owner's Full Name" : "Full Name"}</Text>
             <TextInput
               style={styles.input}
-              placeholder="Enter your name"
+              placeholder="Enter full name"
               placeholderTextColor="#A0AEC0"
               value={fullName}
               onChangeText={setFullName}
@@ -102,10 +230,63 @@ export default function RegisterScreen() {
           </View>
 
           <View style={styles.inputGroup}>
+            <Text style={styles.label}>{role === 'pharmacy' ? "Pharmacy Number" : "Phone Number"}</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="+9471049xxxx"
+              placeholderTextColor="#A0AEC0"
+              value={phoneNumber}
+              onChangeText={setPhoneNumber}
+              keyboardType="phone-pad"
+            />
+          </View>
+
+          {/* PHARMACY SPECIFIC FIELDS */}
+          {role === 'pharmacy' && (
+            <>
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Pharmacy Name</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. City Care Pharmacy"
+                  placeholderTextColor="#A0AEC0"
+                  value={pharmacyName}
+                  onChangeText={setPharmacyName}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Owner's NIC Number</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter NIC Number"
+                  placeholderTextColor="#A0AEC0"
+                  value={ownerNic}
+                  onChangeText={setOwnerNic}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Pharmacy License Photo</Text>
+                <TouchableOpacity style={styles.imagePickerButton} onPress={pickImage}>
+                  {licenseUri ? (
+                    <Image source={{ uri: licenseUri }} style={styles.licenseImage} />
+                  ) : (
+                    <View style={styles.imagePlaceholder}>
+                      <MaterialCommunityIcons name="camera-plus" size={32} color="#007BFF" />
+                      <Text style={styles.imagePlaceholderText}>Upload License Image</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
+
+          <View style={styles.inputGroup}>
             <Text style={styles.label}>Email Address</Text>
             <TextInput
               style={styles.input}
-              placeholder="Enter your email"
+              placeholder="helloworld@gmail.com"
               placeholderTextColor="#A0AEC0"
               value={email}
               onChangeText={setEmail}
@@ -124,6 +305,15 @@ export default function RegisterScreen() {
               onChangeText={setPassword}
               secureTextEntry
             />
+            {password.length > 0 && (
+              <View style={styles.passwordCriteriaContainer}>
+                {renderCriterion('At least 8 characters', password.length >= 8)}
+                {renderCriterion('1 uppercase letter', /[A-Z]/.test(password))}
+                {renderCriterion('1 lowercase letter', /[a-z]/.test(password))}
+                {renderCriterion('1 number', /\d/.test(password))}
+                {renderCriterion('1 special symbol (@$!%*?&)', /[@$!%*?&]/.test(password))}
+              </View>
+            )}
           </View>
 
           <TouchableOpacity 
@@ -140,7 +330,7 @@ export default function RegisterScreen() {
 
           <View style={styles.footer}>
             <Text style={styles.footerText}>Already have an account? </Text>
-            <TouchableOpacity onPress={() => router.back()}>
+            <TouchableOpacity onPress={() => router.replace('/(auth)/login')}>
               <Text style={styles.linkText}>Sign In</Text>
             </TouchableOpacity>
           </View>
@@ -235,6 +425,49 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     fontSize: 16,
     color: '#2D3748',
+  },
+  imagePickerButton: {
+    backgroundColor: '#F7FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderStyle: 'dashed',
+    borderRadius: 12,
+    overflow: 'hidden',
+    height: 120,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  licenseImage: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  imagePlaceholder: {
+    alignItems: 'center',
+  },
+  imagePlaceholderText: {
+    marginTop: 8,
+    color: '#007BFF',
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  passwordCriteriaContainer: {
+    marginTop: 12,
+    paddingHorizontal: 4,
+  },
+  criterionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  criterionText: {
+    fontSize: 13,
+    color: '#A0AEC0',
+    marginLeft: 8,
+  },
+  criterionTextValid: {
+    color: '#38A169',
+    fontWeight: '600',
   },
   button: {
     backgroundColor: '#007BFF',

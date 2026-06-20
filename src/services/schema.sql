@@ -23,9 +23,11 @@ create table public.pharmacies (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references public.users on delete cascade,
   name text not null,
-  address text not null,
-  location geography(point) not null,
-  license_number text not null,
+  owner_nic text,
+  address text,
+  location geography(point),
+  license_number text,
+  license_file_url text,
   is_approved boolean default false,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
@@ -196,3 +198,12 @@ $$ language plpgsql;
 create trigger update_inventory_modtime
 before update on public.inventory
 for each row execute procedure update_updated_at_column();
+
+-- Storage Buckets for Uploads
+insert into storage.buckets (id, name, public, file_size_limit) values ('licenses', 'licenses', true, 10485760);
+
+create policy "Public Access Licenses" on storage.objects for select using (bucket_id = 'licenses');
+
+create policy "Authenticated uploads Licenses" on storage.objects for insert with check (
+  bucket_id = 'licenses' and auth.role() = 'authenticated'
+);
