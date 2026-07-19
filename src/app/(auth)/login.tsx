@@ -9,13 +9,16 @@ import {
   Platform,
   Alert,
   ActivityIndicator,
+  Keyboard,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { supabase } from '../../services/supabase';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
@@ -75,6 +78,27 @@ export default function LoginScreen() {
             />
           </View>
 
+          <View style={styles.optionsRow}>
+            <TouchableOpacity 
+              style={styles.rememberMeContainer} 
+              onPress={() => setRememberMe(!rememberMe)}
+            >
+              <MaterialCommunityIcons 
+                name={rememberMe ? "checkbox-marked" : "checkbox-blank-outline"} 
+                size={20} 
+                color={rememberMe ? "#007BFF" : "#A0AEC0"} 
+              />
+              <Text style={styles.rememberMeText}>Remember me</Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity onPress={() => {
+              Keyboard.dismiss();
+              Alert.alert('Notice', 'Forgot password flow coming soon!');
+            }}>
+              <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+            </TouchableOpacity>
+          </View>
+
           <TouchableOpacity 
             style={styles.button} 
             onPress={handleLogin}
@@ -89,7 +113,10 @@ export default function LoginScreen() {
 
           <View style={styles.footer}>
             <Text style={styles.footerText}>Don't have an account? </Text>
-            <TouchableOpacity onPress={() => router.push('/(auth)/register')}>
+            <TouchableOpacity onPress={() => {
+              Keyboard.dismiss();
+              router.push('/(auth)/register');
+            }}>
               <Text style={styles.linkText}>Create Account</Text>
             </TouchableOpacity>
           </View>
@@ -155,12 +182,33 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#2D3748',
   },
+  optionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+    paddingHorizontal: 4,
+  },
+  rememberMeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  rememberMeText: {
+    marginLeft: 8,
+    fontSize: 14,
+    color: '#4A5568',
+    fontWeight: '500',
+  },
+  forgotPasswordText: {
+    fontSize: 14,
+    color: '#007BFF',
+    fontWeight: '600',
+  },
   button: {
     backgroundColor: '#007BFF',
     borderRadius: 12,
     paddingVertical: 16,
     alignItems: 'center',
-    marginTop: 10,
     shadowColor: '#007BFF',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.3,

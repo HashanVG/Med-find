@@ -11,20 +11,30 @@ import {
   ActivityIndicator,
   ScrollView,
   Image,
+  Keyboard,
 } from 'react-native';
+import Animated, { 
+  FadeInDown, 
+  FadeOutUp, 
+  LinearTransition,
+  FadeIn
+} from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../../services/supabase';
+import { useAuthStore } from '../../store/useAuthStore';
 
 export default function RegisterScreen() {
   // General State
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<'customer' | 'pharmacy'>('customer');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [role, setRoleState] = useState<'customer' | 'pharmacy'>('customer');
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const setGlobalRole = useAuthStore(state => state.setRole);
 
   // Customer specific
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -100,8 +110,13 @@ export default function RegisterScreen() {
 
   const handleRegister = async () => {
     // 1. Basic validation
-    if (!fullName || !email || !password) {
+    if (!fullName || !email || !password || !confirmPassword) {
       Alert.alert('Error', 'Please fill in all general required fields');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      Alert.alert('Error', 'Passwords do not match.');
       return;
     }
 
@@ -166,10 +181,19 @@ export default function RegisterScreen() {
       if (insertError) {
         console.error('Error creating user record:', insertError);
         Alert.alert('Error', 'Failed to save user profile');
+      } else {
+        // Success! Set the global role to trigger navigation in _layout.tsx
+        // Only if a session is immediately available (email confirmation disabled)
+        if (data.session) {
+          setGlobalRole(role);
+        } else {
+          Alert.alert('Success', 'Please check your email to confirm your registration.');
+          router.replace('/(auth)/login');
+        }
       }
 
       // 4. Create Pharmacy record if role is pharmacy
-          if (role === 'pharmacy' && !insertError) {
+      if (role === 'pharmacy' && !insertError) {
         const { error: pharmacyError } = await supabase
           .from('pharmacies')
           .insert({
@@ -189,36 +213,63 @@ export default function RegisterScreen() {
     setLoading(false);
   };
 
+  const passwordStrength = [
+    password.length >= 8,
+    /[A-Z]/.test(password),
+    /[a-z]/.test(password),
+    /\d/.test(password),
+    /[@$!%*?&]/.test(password)
+  ].filter(Boolean).length;
+  
+  const strengthColor = passwordStrength <= 2 ? '#E53E3E' : passwordStrength <= 4 ? '#DD6B20' : '#38A169';
+  const strengthText = passwordStrength === 0 ? '' : passwordStrength <= 2 ? 'Weak' : passwordStrength <= 4 ? 'Good' : 'Strong';
+
   return (
     <KeyboardAvoidingView 
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView 
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.header}>
           <Text style={styles.title}>Create Account</Text>
           <Text style={styles.subtitle}>Join Medi Finder today.</Text>
         </View>
 
-        <View style={styles.formContainer}>
+        <Animated.View layout={LinearTransition.springify().damping(14)} style={styles.formContainer}>
           
           <View style={styles.roleSelector}>
+            <Animated.View 
+              layout={LinearTransition.springify().damping(14).stiffness(120)} 
+              style={[
+                styles.activeIndicator, 
+                { left: role === 'customer' ? 4 : '51%' }
+              ]} 
+            />
             <TouchableOpacity 
-              style={[styles.roleButton, role === 'customer' && styles.roleButtonActive]}
-              onPress={() => setRole('customer')}
+              style={styles.roleButton}
+              onPress={() => {
+                Keyboard.dismiss();
+                setRoleState('customer');
+              }}
             >
               <Text style={[styles.roleText, role === 'customer' && styles.roleTextActive]}>Customer</Text>
             </TouchableOpacity>
             <TouchableOpacity 
-              style={[styles.roleButton, role === 'pharmacy' && styles.roleButtonActive]}
-              onPress={() => setRole('pharmacy')}
+              style={styles.roleButton}
+              onPress={() => {
+                Keyboard.dismiss();
+                setRoleState('pharmacy');
+              }}
             >
               <Text style={[styles.roleText, role === 'pharmacy' && styles.roleTextActive]}>Pharmacy</Text>
             </TouchableOpacity>
           </View>
 
           {/* SHARED OR DYNAMIC FIELDS */}
-          <View style={styles.inputGroup}>
+          <Animated.View layout={LinearTransition.springify().damping(14)} style={styles.inputGroup}>
             <Text style={styles.label}>{role === 'pharmacy' ? "Owner's Full Name" : "Full Name"}</Text>
             <TextInput
               style={styles.input}
@@ -227,9 +278,9 @@ export default function RegisterScreen() {
               value={fullName}
               onChangeText={setFullName}
             />
-          </View>
+          </Animated.View>
 
-          <View style={styles.inputGroup}>
+          <Animated.View layout={LinearTransition.springify().damping(14)} style={styles.inputGroup}>
             <Text style={styles.label}>{role === 'pharmacy' ? "Pharmacy Number" : "Phone Number"}</Text>
             <TextInput
               style={styles.input}
@@ -239,11 +290,15 @@ export default function RegisterScreen() {
               onChangeText={setPhoneNumber}
               keyboardType="phone-pad"
             />
-          </View>
+          </Animated.View>
 
           {/* PHARMACY SPECIFIC FIELDS */}
           {role === 'pharmacy' && (
-            <>
+            <Animated.View 
+              entering={FadeInDown.springify().damping(14).mass(0.9)} 
+              exiting={FadeOutUp.duration(200)}
+              style={styles.pharmacySection}
+            >
               <View style={styles.inputGroup}>
                 <Text style={styles.label}>Pharmacy Name</Text>
                 <TextInput
@@ -279,10 +334,10 @@ export default function RegisterScreen() {
                   )}
                 </TouchableOpacity>
               </View>
-            </>
+            </Animated.View>
           )}
 
-          <View style={styles.inputGroup}>
+          <Animated.View layout={LinearTransition.springify().damping(14)} style={styles.inputGroup}>
             <Text style={styles.label}>Email Address</Text>
             <TextInput
               style={styles.input}
@@ -293,9 +348,9 @@ export default function RegisterScreen() {
               autoCapitalize="none"
               keyboardType="email-address"
             />
-          </View>
+          </Animated.View>
 
-          <View style={styles.inputGroup}>
+          <Animated.View layout={LinearTransition.springify().damping(14)} style={styles.inputGroup}>
             <Text style={styles.label}>Password</Text>
             <TextInput
               style={styles.input}
@@ -307,6 +362,13 @@ export default function RegisterScreen() {
             />
             {password.length > 0 && (
               <View style={styles.passwordCriteriaContainer}>
+                <View style={styles.strengthHeader}>
+                  <Text style={styles.strengthLabel}>Password Strength:</Text>
+                  <Text style={[styles.strengthText, { color: strengthColor }]}>{strengthText}</Text>
+                </View>
+                <View style={styles.strengthBarContainer}>
+                  <View style={[styles.strengthBarFill, { width: `${(passwordStrength / 5) * 100}%`, backgroundColor: strengthColor }]} />
+                </View>
                 {renderCriterion('At least 8 characters', password.length >= 8)}
                 {renderCriterion('1 uppercase letter', /[A-Z]/.test(password))}
                 {renderCriterion('1 lowercase letter', /[a-z]/.test(password))}
@@ -314,27 +376,49 @@ export default function RegisterScreen() {
                 {renderCriterion('1 special symbol (@$!%*?&)', /[@$!%*?&]/.test(password))}
               </View>
             )}
-          </View>
+          </Animated.View>
 
-          <TouchableOpacity 
-            style={styles.button} 
-            onPress={handleRegister}
-            disabled={loading}
-          >
+          <Animated.View layout={LinearTransition.springify().damping(14)} style={styles.inputGroup}>
+            <Text style={styles.label}>Confirm Password</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Confirm your password"
+              placeholderTextColor="#A0AEC0"
+              value={confirmPassword}
+              onChangeText={setConfirmPassword}
+              secureTextEntry
+            />
+            {confirmPassword.length > 0 && password.length > 0 && (
+              <View style={styles.passwordCriteriaContainer}>
+                {renderCriterion('Passwords match', password === confirmPassword)}
+              </View>
+            )}
+          </Animated.View>
+
+          <Animated.View layout={LinearTransition.springify().damping(14)}>
+            <TouchableOpacity 
+              style={styles.button} 
+              onPress={handleRegister}
+              disabled={loading}
+            >
             {loading ? (
               <ActivityIndicator color="#ffffff" />
             ) : (
               <Text style={styles.buttonText}>Sign Up</Text>
             )}
-          </TouchableOpacity>
+            </TouchableOpacity>
+          </Animated.View>
 
-          <View style={styles.footer}>
+          <Animated.View layout={LinearTransition.springify().damping(14)} style={styles.footer}>
             <Text style={styles.footerText}>Already have an account? </Text>
-            <TouchableOpacity onPress={() => router.replace('/(auth)/login')}>
+            <TouchableOpacity onPress={() => {
+              Keyboard.dismiss();
+              router.replace('/(auth)/login');
+            }}>
               <Text style={styles.linkText}>Sign In</Text>
             </TouchableOpacity>
-          </View>
-        </View>
+          </Animated.View>
+        </Animated.View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -383,20 +467,27 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 4,
     marginBottom: 24,
+    position: 'relative',
+  },
+  activeIndicator: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    width: '48%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
   roleButton: {
     flex: 1,
     paddingVertical: 12,
     alignItems: 'center',
     borderRadius: 8,
-  },
-  roleButtonActive: {
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
+    zIndex: 1,
   },
   roleText: {
     fontSize: 14,
@@ -469,6 +560,32 @@ const styles = StyleSheet.create({
     color: '#38A169',
     fontWeight: '600',
   },
+  strengthHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  strengthLabel: {
+    fontSize: 13,
+    color: '#4A5568',
+    fontWeight: '500',
+  },
+  strengthText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  strengthBarContainer: {
+    height: 6,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 3,
+    marginBottom: 12,
+    overflow: 'hidden',
+  },
+  strengthBarFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
   button: {
     backgroundColor: '#007BFF',
     borderRadius: 12,
@@ -500,4 +617,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
+  pharmacySection: {
+    overflow: 'hidden',
+  }
 });
