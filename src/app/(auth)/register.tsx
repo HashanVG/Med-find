@@ -12,6 +12,7 @@ import {
   ScrollView,
   Image,
   Keyboard,
+  Modal,
 } from 'react-native';
 import Animated, { 
   FadeInDown, 
@@ -20,7 +21,7 @@ import Animated, {
   FadeIn
 } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -38,12 +39,20 @@ export default function RegisterScreen() {
 
   // Customer specific
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [avatarUri, setAvatarUri] = useState<string | null>(null);
 
   // Pharmacy specific
   const [pharmacyName, setPharmacyName] = useState('');
   const [ownerNic, setOwnerNic] = useState('');
   const [licenseUri, setLicenseUri] = useState<string | null>(null);
+  const [pharmacyAddress, setPharmacyAddress] = useState('');
+  const [pharmacyLicense, setPharmacyLicense] = useState('');
 
+  const setIsRegistering = useAuthStore(state => state.setIsRegistering);
+  const setRole = useAuthStore(state => state.setRole);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [showErrorModal, setShowErrorModal] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
   const renderCriterion = (label: string, isValid: boolean) => (
     <View style={styles.criterionRow}>
       <MaterialCommunityIcons 
@@ -74,6 +83,19 @@ export default function RegisterScreen() {
       }
       
       setLicenseUri(asset.uri);
+    }
+  };
+
+  const pickAvatar = async () => {
+    let result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1], // Square aspect ratio for avatars/logos
+      quality: 0.5,
+    });
+
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      setAvatarUri(result.assets[0].uri);
     }
   };
 
@@ -108,7 +130,39 @@ export default function RegisterScreen() {
     }
   };
 
+  const uploadAvatar = async (uri: string): Promise<string | null> => {
+    try {
+      const response = await fetch(uri);
+      const blob = await response.blob();
+      
+      if (blob.size > 10 * 1024 * 1024) {
+        Alert.alert('File Too Large', 'The profile photo must be less than 10MB.');
+        return null;
+      }
+
+      const ext = uri.substring(uri.lastIndexOf('.') + 1) || 'jpg';
+      const fileName = `avatar_${Date.now()}.${ext}`;
+
+      const { data, error } = await supabase.storage
+        .from('avatars')
+        .upload(fileName, blob);
+
+      if (error) throw error;
+      
+      const { data: publicData } = supabase.storage
+        .from('avatars')
+        .getPublicUrl(fileName);
+        
+      return publicData.publicUrl;
+    } catch (e) {
+      console.error('Avatar Upload Error:', e);
+      return null;
+    }
+  };
+
   const handleRegister = async () => {
+    Keyboard.dismiss(); // Fix for aria-hidden warning on web
+
     // 1. Basic validation
     if (!fullName || !email || !password || !confirmPassword) {
       Alert.alert('Error', 'Please fill in all general required fields');
@@ -126,7 +180,7 @@ export default function RegisterScreen() {
     }
 
     if (role === 'pharmacy') {
-      if (!pharmacyName || !ownerNic || !phoneNumber || !licenseUri) {
+      if (!pharmacyName || !ownerNic || !phoneNumber || !licenseUri || !pharmacyAddress || !pharmacyLicense) {
         Alert.alert('Error', 'Please fill in all Pharmacy required fields including the license photo');
         return;
       }
@@ -142,15 +196,30 @@ export default function RegisterScreen() {
       return;
     }
 
+    setIsRegistering(true);
     setLoading(true);
 
-    // Upload image first if pharmacy
+    // Upload images first
     let finalLicenseUrl = null;
     if (role === 'pharmacy' && licenseUri) {
       finalLicenseUrl = await uploadLicense(licenseUri);
       if (!finalLicenseUrl) {
-        Alert.alert('Upload Failed', 'Failed to upload the pharmacy license photo. Please try again.');
+        setErrorMessage('Failed to upload the pharmacy license photo. Please try again.');
+        setShowErrorModal(true);
         setLoading(false);
+        setIsRegistering(false);
+        return;
+      }
+    }
+
+    let finalAvatarUrl = null;
+    if (avatarUri) {
+      finalAvatarUrl = await uploadAvatar(avatarUri);
+      if (!finalAvatarUrl) {
+        setErrorMessage('Failed to upload the profile photo. Please try again.');
+        setShowErrorModal(true);
+        setLoading(false);
+        setIsRegistering(false);
         return;
       }
     }
@@ -162,8 +231,11 @@ export default function RegisterScreen() {
     });
 
     if (error) {
-      Alert.alert('Registration Failed', error.message);
+      console.error('Supabase SignUp Error:', error);
+      setErrorMessage(error.message || 'Unknown error occurred during signup');
+      setShowErrorModal(true);
       setLoading(false);
+      setIsRegistering(false);
       return;
     }
 
@@ -176,19 +248,22 @@ export default function RegisterScreen() {
           full_name: fullName,
           role: role,
           phone: phoneNumber || null,
+          avatar_url: finalAvatarUrl,
         });
 
       if (insertError) {
         console.error('Error creating user record:', insertError);
-        Alert.alert('Error', 'Failed to save user profile');
+        setErrorMessage('Failed to save user profile in the database.');
+        setShowErrorModal(true);
+        setIsRegistering(false);
       } else {
-        // Success! Set the global role to trigger navigation in _layout.tsx
-        // Only if a session is immediately available (email confirmation disabled)
+        // Success!
         if (data.session) {
-          setGlobalRole(role);
+          setShowSuccessModal(true);
         } else {
-          Alert.alert('Success', 'Please check your email to confirm your registration.');
-          router.replace('/(auth)/login');
+          setErrorMessage('Please check your email to confirm your registration.');
+          setShowErrorModal(true); // Using error modal for info message temporarily
+          setIsRegistering(false);
         }
       }
 
@@ -201,6 +276,9 @@ export default function RegisterScreen() {
             name: pharmacyName,
             owner_nic: ownerNic,
             license_file_url: finalLicenseUrl,
+            address: pharmacyAddress,
+            license_number: pharmacyLicense,
+            location: 'POINT(79.8612 6.9271)'
           });
 
         if (pharmacyError) {
@@ -225,6 +303,7 @@ export default function RegisterScreen() {
   const strengthText = passwordStrength === 0 ? '' : passwordStrength <= 2 ? 'Weak' : passwordStrength <= 4 ? 'Good' : 'Strong';
 
   return (
+    <View style={{ flex: 1 }}>
     <KeyboardAvoidingView 
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -267,6 +346,31 @@ export default function RegisterScreen() {
               <Text style={[styles.roleText, role === 'pharmacy' && styles.roleTextActive]}>Pharmacy</Text>
             </TouchableOpacity>
           </View>
+
+          {/* AVATAR UPLOAD */}
+          <Animated.View layout={LinearTransition.springify().damping(14)} style={styles.avatarContainer}>
+            <TouchableOpacity style={styles.avatarButton} onPress={pickAvatar} activeOpacity={0.8}>
+              {avatarUri ? (
+                <Image source={{ uri: avatarUri }} style={styles.avatarImage} />
+              ) : (
+                <View style={styles.avatarPlaceholder}>
+                  <MaterialCommunityIcons 
+                    name={role === 'pharmacy' ? "storefront-outline" : "account-outline"} 
+                    size={48} 
+                    color="#4299E1" 
+                  />
+                </View>
+              )}
+              
+              <View style={styles.avatarEditBadge}>
+                <MaterialCommunityIcons name="camera-plus" size={16} color="#FFFFFF" />
+              </View>
+            </TouchableOpacity>
+
+            <Text style={styles.avatarLabelText}>
+              {role === 'pharmacy' ? 'Upload Pharmacy Logo' : 'Upload Profile Photo'}
+            </Text>
+          </Animated.View>
 
           {/* SHARED OR DYNAMIC FIELDS */}
           <Animated.View layout={LinearTransition.springify().damping(14)} style={styles.inputGroup}>
@@ -318,6 +422,28 @@ export default function RegisterScreen() {
                   placeholderTextColor="#A0AEC0"
                   value={ownerNic}
                   onChangeText={setOwnerNic}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Pharmacy Address</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. No 15, Galle Road, Colombo 03"
+                  placeholderTextColor="#A0AEC0"
+                  value={pharmacyAddress}
+                  onChangeText={setPharmacyAddress}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Pharmacy License Number</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. NMRA-12345"
+                  placeholderTextColor="#A0AEC0"
+                  value={pharmacyLicense}
+                  onChangeText={setPharmacyLicense}
                 />
               </View>
 
@@ -421,6 +547,49 @@ export default function RegisterScreen() {
         </Animated.View>
       </ScrollView>
     </KeyboardAvoidingView>
+
+      {/* Custom Success Modal */}
+      <Modal visible={showSuccessModal} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <Animated.View entering={FadeInDown.springify()} style={styles.modalContent}>
+            <View style={[styles.modalIconContainer, { backgroundColor: '#E8F5E9' }]}>
+              <Ionicons name="checkmark-circle" size={48} color="#4CAF50" />
+            </View>
+            <Text style={styles.modalTitle}>Registration Successful! 🎉</Text>
+            <Text style={styles.modalMessage}>Welcome to Medi Finder! Your account has been created successfully.</Text>
+            <TouchableOpacity 
+              style={styles.modalButton}
+              onPress={() => {
+                setShowSuccessModal(false);
+                setIsRegistering(false);
+                setRole(role); // This will finally trigger the redirect
+              }}
+            >
+              <Text style={styles.modalButtonText}>Get Started</Text>
+            </TouchableOpacity>
+          </Animated.View>
+        </View>
+      </Modal>
+
+      {/* Custom Error Modal */}
+      <Modal visible={showErrorModal} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <Animated.View entering={FadeInDown.springify()} style={styles.modalContent}>
+            <View style={[styles.modalIconContainer, { backgroundColor: '#FFEBEE' }]}>
+              <Ionicons name="close-circle" size={48} color="#F44336" />
+            </View>
+            <Text style={styles.modalTitle}>Registration Failed</Text>
+            <Text style={styles.modalMessage}>{errorMessage}</Text>
+            <TouchableOpacity 
+              style={[styles.modalButton, { backgroundColor: '#F44336' }]}
+              onPress={() => setShowErrorModal(false)}
+            >
+              <Text style={styles.modalButtonText}>Try Again</Text>
+            </TouchableOpacity>
+          </Animated.View>
+        </View>
+      </Modal>
+    </View>
   );
 }
 
@@ -468,6 +637,58 @@ const styles = StyleSheet.create({
     padding: 4,
     marginBottom: 24,
     position: 'relative',
+  },
+  avatarContainer: {
+    alignItems: 'center',
+    marginBottom: 28,
+  },
+  avatarButton: {
+    width: 104,
+    height: 104,
+    borderRadius: 52,
+    backgroundColor: '#EBF8FF', // Soft light blue
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#3182CE',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 4,
+    position: 'relative',
+    marginBottom: 12,
+  },
+  avatarImage: {
+    width: 104,
+    height: 104,
+    borderRadius: 52,
+    resizeMode: 'cover',
+  },
+  avatarPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarEditBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    backgroundColor: '#3182CE',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  avatarLabelText: {
+    color: '#4A5568',
+    fontWeight: '600',
+    fontSize: 14,
   },
   activeIndicator: {
     position: 'absolute',

@@ -8,11 +8,6 @@ export default function PharmacyHome() {
   const [loading, setLoading] = useState(true);
   const [pharmacyData, setPharmacyData] = useState<any>(null);
 
-  // Form State
-  const [address, setAddress] = useState('');
-  const [license, setLicense] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
   useEffect(() => {
     fetchPharmacyProfile();
   }, []);
@@ -36,37 +31,6 @@ export default function PharmacyHome() {
     }
   };
 
-  const handleSetupPharmacy = async () => {
-    if (!address || !license) {
-      Alert.alert('Error', 'Please fill in all fields to complete your profile.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const { data, error } = await supabase
-        .from('pharmacies')
-        .update({
-          address,
-          license_number: license,
-          // Placeholder location for now
-          location: 'POINT(79.8612 6.9271)'
-        })
-        .eq('user_id', user?.id)
-        .select()
-        .single();
-
-      if (error) throw error;
-      
-      setPharmacyData(data);
-      Alert.alert('Success', 'Pharmacy registered successfully! Waiting for admin approval.');
-    } catch (error: any) {
-      Alert.alert('Registration Failed', error.message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   if (loading) {
     return (
       <View style={styles.center}>
@@ -75,46 +39,12 @@ export default function PharmacyHome() {
     );
   }
 
-  if (!pharmacyData || !pharmacyData.address) {
+  if (!pharmacyData) {
     return (
-      <ScrollView contentContainerStyle={styles.container}>
-        <View style={styles.card}>
-          <Text style={styles.title}>Complete Setup</Text>
-          <Text style={styles.subtitle}>Please provide your business location and license number to continue.</Text>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Address</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Full physical address"
-              value={address}
-              onChangeText={setAddress}
-            />
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>License Number</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Medical License Number"
-              value={license}
-              onChangeText={setLicense}
-            />
-          </View>
-
-          <TouchableOpacity 
-            style={styles.button} 
-            onPress={handleSetupPharmacy}
-            disabled={submitting}
-          >
-            {submitting ? (
-              <ActivityIndicator color="#ffffff" />
-            ) : (
-              <Text style={styles.buttonText}>Submit for Approval</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
+      <View style={styles.center}>
+        <Text style={styles.pendingTitle}>Error</Text>
+        <Text style={styles.pendingText}>Could not find your pharmacy profile. Please try registering again or contact support.</Text>
+      </View>
     );
   }
 

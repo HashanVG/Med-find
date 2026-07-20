@@ -45,7 +45,7 @@ export default function PharmacyRequests() {
         .from('medicine_requests')
         .select(`
           *,
-          users ( email )
+          users ( full_name )
         `)
         .eq('status', 'open')
         .order('created_at', { ascending: false });
@@ -92,7 +92,7 @@ export default function PharmacyRequests() {
   const renderRequest = ({ item }: { item: any }) => (
     <View style={styles.card}>
       <Text style={styles.reqName}>{item.medicine_name}</Text>
-      <Text style={styles.reqCustomer}>Requested by: {item.users?.email}</Text>
+      <Text style={styles.reqCustomer}>Requested by: {item.users?.full_name}</Text>
       {item.description ? <Text style={styles.reqDesc}>{item.description}</Text> : null}
       
       <TouchableOpacity 

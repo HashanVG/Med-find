@@ -6,7 +6,7 @@ import { supabase } from '../services/supabase';
 import AnimatedSplashScreen from '../components/AnimatedSplashScreen';
 
 export default function RootLayout() {
-  const { session, role, isLoading, setSession, setUser, setRole, setIsLoading } = useAuthStore();
+  const { session, role, isApproved, isLoading, isRegistering, setSession, setUser, setRole, setIsApproved, setIsLoading } = useAuthStore();
   const segments = useSegments();
   const router = useRouter();
 
@@ -47,6 +47,26 @@ export default function RootLayout() {
       
       if (data && data.role) {
         setRole(data.role);
+        
+        // If it's a pharmacy, fetch their approval status
+        if (data.role === 'pharmacy') {
+          const { data: pharmacyData } = await supabase
+            .from('pharmacies')
+            .select('is_approved')
+            .eq('user_id', userId)
+            .single();
+            
+          if (pharmacyData) {
+            setIsApproved(pharmacyData.is_approved);
+          }
+        } else {
+          setIsApproved(true); // Auto-approve non-pharmacies
+        }
+      } else {
+        // If they have an auth session but no public profile (e.g. database was reset), log them out
+        await supabase.auth.signOut();
+        setRole(null);
+        setIsApproved(null);
       }
     } catch (error) {
       console.error('Error fetching role:', error);
@@ -66,7 +86,26 @@ export default function RootLayout() {
       if (!inAuthGroup) {
         router.replace('/(auth)/login');
       }
-    } else if (session && role) {
+    } else if (session && role && !isRegistering) {
+      // If we don't know the approval status yet, wait.
+      if (isApproved === null) return;
+
+      const inPharmacyGroup = segments[0] === '(pharmacy)';
+      
+      // If they are a pharmacy and NOT approved, force them to the pending screen
+      if (role === 'pharmacy' && !isApproved) {
+        if (segments[1] !== 'pending') {
+          router.replace('/(pharmacy)/pending');
+        }
+        return;
+      }
+      
+      // If they are a pharmacy and ARE approved, but they are stuck on the pending screen, send them to the dashboard
+      if (role === 'pharmacy' && isApproved && segments[1] === 'pending') {
+        router.replace('/(pharmacy)');
+        return;
+      }
+
       if (inAuthGroup || segments.length === 0) {
         // Redirect to appropriate dashboard based on role
         if (role === 'customer') {
@@ -78,7 +117,7 @@ export default function RootLayout() {
         }
       }
     }
-  }, [session, role, segments, isLoading, splashAnimationFinished]);
+  }, [session, role, isApproved, segments, isLoading, isRegistering, splashAnimationFinished]);
 
   if (isLoading || !splashAnimationFinished) {
     return <AnimatedSplashScreen onAnimationEnd={() => setSplashAnimationFinished(true)} />;
