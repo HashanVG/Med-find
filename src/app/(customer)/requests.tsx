@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/useAuthStore';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 
 export default function CustomerRequests() {
@@ -12,6 +12,7 @@ export default function CustomerRequests() {
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const params = useLocalSearchParams();
 
   // Modal State
   const [modalVisible, setModalVisible] = useState(false);
@@ -23,6 +24,13 @@ export default function CustomerRequests() {
   useEffect(() => {
     if (user) fetchRequests();
   }, [user]);
+
+  useEffect(() => {
+    if (params.prefillMedicine) {
+      setMedicineName(params.prefillMedicine as string);
+      setModalVisible(true);
+    }
+  }, [params.prefillMedicine]);
 
   const fetchRequests = async () => {
     try {

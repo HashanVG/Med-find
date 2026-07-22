@@ -13,6 +13,7 @@ create table public.users (
   id uuid references auth.users on delete cascade primary key,
   role user_role not null default 'customer',
   full_name text not null,
+  email text,
   phone text,
   avatar_url text,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
@@ -97,6 +98,7 @@ alter table public.pharmacies enable row level security;
 create policy "Users can view their own profile" on public.users for select using (auth.uid() = id);
 create policy "Users can insert their own profile" on public.users for insert with check (auth.uid() = id);
 create policy "Users can update their own profile" on public.users for update using (auth.uid() = id);
+create policy "Anyone can view pharmacy profiles" on public.users for select using (role = 'pharmacy');
 
 -- 2. Pharmacies Policies
 create policy "Anyone can view approved pharmacies" on public.pharmacies for select using (is_approved = true);
@@ -175,3 +177,17 @@ create table public.messages (
 alter table public.messages enable row level security;
 create policy "Users can read their own messages" on public.messages for select using (auth.uid() = sender_id or auth.uid() = receiver_id);
 create policy "Users can insert messages" on public.messages for insert with check (auth.uid() = sender_id);
+
+-- --------------------------------------------------------
+-- 7. Favorite Pharmacies Table
+-- --------------------------------------------------------
+create table public.favorite_pharmacies (
+  id uuid default gen_random_uuid() primary key,
+  customer_id uuid references public.users on delete cascade not null,
+  pharmacy_id uuid references public.pharmacies on delete cascade not null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  unique(customer_id, pharmacy_id)
+);
+
+alter table public.favorite_pharmacies enable row level security;
+create policy "Customers can manage their favorites" on public.favorite_pharmacies for all using (auth.uid() = customer_id);

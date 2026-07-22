@@ -59,7 +59,6 @@ export default function PharmacyProfileScreen() {
         setPharmacyName(data.name || '');
         setAddress(data.address || '');
         setLicenseNumber(data.license_number || '');
-        
         // Extract nested user data
         if (data.users) {
           const userData = Array.isArray(data.users) ? data.users[0] : data.users;
@@ -378,7 +377,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 120,
   },
   loadingContainer: {
     flex: 1,

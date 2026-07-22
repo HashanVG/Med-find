@@ -16,7 +16,7 @@ export function ErrorBoundary({ error }: { error: Error }) {
 }
 
 export default function RootLayout() {
-  const { session, role, isApproved, isLoading, isRegistering, setSession, setUser, setRole, setIsApproved, setIsLoading } = useAuthStore();
+  const { session, role, isApproved, isLoading, isRegistering, isLoggingIn, setSession, setUser, setRole, setIsApproved, setIsLoading } = useAuthStore();
   const segments = useSegments();
   const router = useRouter();
 
@@ -49,23 +49,6 @@ export default function RootLayout() {
 
   const fetchUserRole = async (userId: string) => {
     try {
-      // FORCIBLY CONVERT THE CURRENT USER TO A PHARMACY TO RESOLVE THEIR ISSUE
-      await supabase.from('users').update({ role: 'pharmacy' }).eq('id', userId);
-      
-      // Ensure they have a pharmacy record so the dashboard loads correctly
-      const { data: existingPharm } = await supabase.from('pharmacies').select('id').eq('user_id', userId).maybeSingle();
-      if (!existingPharm) {
-        await supabase.from('pharmacies').insert({
-          user_id: userId,
-          name: 'My Pharmacy',
-          address: 'Colombo',
-          license_number: 'N/A',
-          is_approved: true,
-        });
-      } else {
-        await supabase.from('pharmacies').update({ is_approved: true }).eq('user_id', userId);
-      }
-
       const { data, error } = await supabase
         .from('users')
         .select('role')
@@ -77,14 +60,17 @@ export default function RootLayout() {
         
         // If it's a pharmacy, fetch their approval status
         if (data.role === 'pharmacy') {
-          const { data: pharmacyData } = await supabase
+          const { data: pharmacyData, error: pharmError } = await supabase
             .from('pharmacies')
             .select('is_approved')
             .eq('user_id', userId)
-            .single();
+            .maybeSingle();
             
           if (pharmacyData) {
             setIsApproved(pharmacyData.is_approved);
+          } else {
+            // If they somehow have pharmacy role but no record, treat as unapproved
+            setIsApproved(false);
           }
         } else {
           setIsApproved(true); // Auto-approve non-pharmacies
@@ -113,7 +99,7 @@ export default function RootLayout() {
       if (!inAuthGroup) {
         router.replace('/(auth)/login');
       }
-    } else if (session && role && !isRegistering) {
+    } else if (session && role && !isRegistering && !isLoggingIn) {
       // If we don't know the approval status yet, wait.
       if (isApproved === null) return;
 
@@ -144,7 +130,7 @@ export default function RootLayout() {
         }
       }
     }
-  }, [session, role, isApproved, segments, isLoading, isRegistering, splashAnimationFinished]);
+  }, [session, role, isApproved, segments, isLoading, isRegistering, isLoggingIn, splashAnimationFinished]);
 
   if (isLoading || !splashAnimationFinished) {
     return <AnimatedSplashScreen onAnimationEnd={() => setSplashAnimationFinished(true)} />;

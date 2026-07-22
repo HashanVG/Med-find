@@ -247,6 +247,7 @@ export default function RegisterScreen() {
           id: data.user.id,
           full_name: fullName,
           role: role,
+          email: email,
           phone: phoneNumber || null,
           avatar_url: finalAvatarUrl,
         });
@@ -559,13 +560,14 @@ export default function RegisterScreen() {
             <Text style={styles.modalMessage}>Welcome to Medi Finder! Your account has been created successfully.</Text>
             <TouchableOpacity 
               style={styles.modalButton}
-              onPress={() => {
+              onPress={async () => {
                 setShowSuccessModal(false);
                 setIsRegistering(false);
-                setRole(role); // This will finally trigger the redirect
+                await supabase.auth.signOut(); // Ensure they are logged out so they can actually log in
+                router.replace('/(auth)/login');
               }}
             >
-              <Text style={styles.modalButtonText}>Get Started</Text>
+              <Text style={styles.modalButtonText}>Go to Login</Text>
             </TouchableOpacity>
           </Animated.View>
         </View>
@@ -840,5 +842,60 @@ const styles = StyleSheet.create({
   },
   pharmacySection: {
     overflow: 'hidden',
-  }
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalContent: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 32,
+    alignItems: 'center',
+    width: '100%',
+    maxWidth: 400,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+    elevation: 10,
+  },
+  modalIconContainer: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  modalTitle: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#1A365D',
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  modalMessage: {
+    fontSize: 16,
+    color: '#4A5568',
+    textAlign: 'center',
+    marginBottom: 32,
+    lineHeight: 24,
+  },
+  modalButton: {
+    backgroundColor: '#007BFF',
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 32,
+    width: '100%',
+    alignItems: 'center',
+  },
+  modalButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
 });
