@@ -7,7 +7,8 @@ import {
   TouchableOpacity, 
   ScrollView,
   Alert,
-  ActivityIndicator
+  ActivityIndicator,
+  Platform
 } from 'react-native';
 import { useAuthStore } from '../../store/useAuthStore';
 import { supabase } from '../../services/supabase';
@@ -214,6 +215,32 @@ export default function PharmacyProfileScreen() {
     fetchProfile(); // Revert to saved data
   };
 
+  const handleLogout = async () => {
+    if (Platform.OS === 'web') {
+      if (window.confirm("Are you sure you want to log out?")) {
+        await supabase.auth.signOut();
+        signOut();
+      }
+      return;
+    }
+
+    Alert.alert(
+      "Sign Out",
+      "Are you sure you want to log out?",
+      [
+        { text: "Cancel", style: "cancel" },
+        { 
+          text: "Log Out", 
+          style: "destructive",
+          onPress: async () => {
+            await supabase.auth.signOut();
+            signOut();
+          }
+        }
+      ]
+    );
+  };
+
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
@@ -335,8 +362,7 @@ export default function PharmacyProfileScreen() {
             )}
           </TouchableOpacity>
         )}
-
-        <TouchableOpacity style={styles.signOutButton} onPress={signOut}>
+        <TouchableOpacity style={styles.signOutButton} onPress={handleLogout}>
           <Ionicons name="log-out-outline" size={20} color="#EF4444" />
           <Text style={styles.signOutText}>Sign Out</Text>
         </TouchableOpacity>

@@ -131,3 +131,47 @@ create policy "Pharmacies can update their own quotes" on public.quotes for upda
 create policy "Customers can update quote status" on public.quotes for update using (
   exists (select 1 from public.medicine_requests where id = request_id and customer_id = auth.uid())
 );
+
+-- --------------------------------------------------------
+-- 5. Inventory Table
+-- --------------------------------------------------------
+create table public.inventory (
+  id uuid default gen_random_uuid() primary key,
+  pharmacy_id uuid references public.pharmacies on delete cascade not null,
+  name text not null,
+  company text,
+  milligrams text,
+  price numeric not null,
+  stock integer not null default 0,
+  description text,
+  image_url text,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+alter table public.inventory enable row level security;
+create policy "Anyone can view inventory" on public.inventory for select using (true);
+create policy "Pharmacy owners can insert inventory" on public.inventory for insert with check (exists (select 1 from public.pharmacies where id = pharmacy_id and user_id = auth.uid()));
+create policy "Pharmacy owners can update inventory" on public.inventory for update using (exists (select 1 from public.pharmacies where id = pharmacy_id and user_id = auth.uid()));
+create policy "Pharmacy owners can delete inventory" on public.inventory for delete using (exists (select 1 from public.pharmacies where id = pharmacy_id and user_id = auth.uid()));
+
+insert into storage.buckets (id, name, public) values ('medicines', 'medicines', true) on conflict (id) do nothing;
+create policy "Medicine images are publicly accessible." on storage.objects for select using (bucket_id = 'medicines');
+create policy "Anyone can upload medicine images." on storage.objects for insert with check (bucket_id = 'medicines');
+create policy "Anyone can update medicine images." on storage.objects for update using (bucket_id = 'medicines');
+
+-- --------------------------------------------------------
+-- 6. Messages Table
+-- --------------------------------------------------------
+create table public.messages (
+  id uuid default gen_random_uuid() primary key,
+  request_id uuid references public.medicine_requests on delete cascade not null,
+  sender_id uuid references public.users on delete cascade not null,
+  receiver_id uuid references public.users on delete cascade not null,
+  content text not null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+alter table public.messages enable row level security;
+create policy "Users can read their own messages" on public.messages for select using (auth.uid() = sender_id or auth.uid() = receiver_id);
+create policy "Users can insert messages" on public.messages for insert with check (auth.uid() = sender_id);

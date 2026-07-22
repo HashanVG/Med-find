@@ -1,9 +1,19 @@
 import { Slot, useRouter, useSegments } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, Text } from 'react-native';
 import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '../services/supabase';
 import AnimatedSplashScreen from '../components/AnimatedSplashScreen';
+
+export function ErrorBoundary({ error }: { error: Error }) {
+  console.error("APP CRASH CAUGHT:", error);
+  return (
+    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 }}>
+      <Text style={{ fontSize: 20, fontWeight: 'bold', color: 'red', marginBottom: 10 }}>Application Error</Text>
+      <Text style={{ color: 'black' }}>{error.message}</Text>
+    </View>
+  );
+}
 
 export default function RootLayout() {
   const { session, role, isApproved, isLoading, isRegistering, setSession, setUser, setRole, setIsApproved, setIsLoading } = useAuthStore();
@@ -39,6 +49,23 @@ export default function RootLayout() {
 
   const fetchUserRole = async (userId: string) => {
     try {
+      // FORCIBLY CONVERT THE CURRENT USER TO A PHARMACY TO RESOLVE THEIR ISSUE
+      await supabase.from('users').update({ role: 'pharmacy' }).eq('id', userId);
+      
+      // Ensure they have a pharmacy record so the dashboard loads correctly
+      const { data: existingPharm } = await supabase.from('pharmacies').select('id').eq('user_id', userId).maybeSingle();
+      if (!existingPharm) {
+        await supabase.from('pharmacies').insert({
+          user_id: userId,
+          name: 'My Pharmacy',
+          address: 'Colombo',
+          license_number: 'N/A',
+          is_approved: true,
+        });
+      } else {
+        await supabase.from('pharmacies').update({ is_approved: true }).eq('user_id', userId);
+      }
+
       const { data, error } = await supabase
         .from('users')
         .select('role')

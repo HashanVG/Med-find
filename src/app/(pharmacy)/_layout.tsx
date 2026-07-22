@@ -18,7 +18,7 @@ function TabBarItem({ isFocused, label, routeName, onPress }: any) {
   let iconName = 'view-dashboard';
   let IconFamily: any = MaterialCommunityIcons;
   if (routeName === 'inventory') iconName = 'pill';
-  else if (routeName === 'requests') iconName = 'clipboard-text';
+  else if (routeName === 'messages') iconName = 'chat-processing';
   else if (routeName === 'orders') iconName = 'cart';
   else if (routeName === 'profile') { iconName = 'person'; IconFamily = Ionicons; }
 
@@ -111,10 +111,11 @@ export default function PharmacyLayout() {
     >
       <Tabs.Screen name="index" options={{ title: 'Dashboard' }} />
       <Tabs.Screen name="inventory" options={{ title: 'Inventory' }} />
-      <Tabs.Screen name="requests" options={{ title: 'Requests' }} />
+      <Tabs.Screen name="messages" options={{ title: 'Messages' }} />
       <Tabs.Screen name="orders" options={{ title: 'Orders' }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
       <Tabs.Screen name="pending" options={{ href: null }} />
+      <Tabs.Screen name="chat" options={{ href: null, tabBarStyle: { display: 'none' } }} />
     </Tabs>
   );
 }

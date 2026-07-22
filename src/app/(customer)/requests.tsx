@@ -4,11 +4,14 @@ import * as ImagePicker from 'expo-image-picker';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/useAuthStore';
+import { useRouter } from 'expo-router';
+import { Image } from 'expo-image';
 
 export default function CustomerRequests() {
   const { user } = useAuthStore();
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const router = useRouter();
 
   // Modal State
   const [modalVisible, setModalVisible] = useState(false);
@@ -27,7 +30,7 @@ export default function CustomerRequests() {
         .from('medicine_requests')
         .select(`
           *,
-          request_responses ( id, price, notes, pharmacies ( name ) )
+          messages ( sender_id, users!messages_sender_id_fkey(full_name, avatar_url) )
         `)
         .eq('customer_id', user!.id)
         .order('created_at', { ascending: false });
@@ -49,8 +52,6 @@ export default function CustomerRequests() {
     });
 
     if (!result.canceled) {
-      // In a real app, upload the asset uri to Supabase Storage here.
-      // For this implementation, we will mock the URL unless the bucket exists.
       Alert.alert('Simulated Upload', 'Prescription image selected successfully.');
       setPrescriptionUrl(result.assets[0].uri);
     }
@@ -66,7 +67,6 @@ export default function CustomerRequests() {
     try {
       let prescId = null;
 
-      // If there's an image, we should upload it. For now, we simulate.
       if (prescriptionUrl) {
         const { data: prescData, error: prescErr } = await supabase
           .from('prescriptions')
@@ -89,12 +89,12 @@ export default function CustomerRequests() {
           medicine_name: medicineName || 'Prescription Upload',
           description,
           prescription_id: prescId,
-          status: 'open'
+          status: 'pending'
         });
 
       if (error) throw error;
 
-      Alert.alert('Success', 'Request broadcasted to nearby pharmacies.');
+      Alert.alert('Success', 'Order sent to nearby pharmacies!');
       setModalVisible(false);
       setMedicineName('');
       setDescription('');
@@ -107,43 +107,79 @@ export default function CustomerRequests() {
     }
   };
 
-  const renderRequest = ({ item }: { item: any }) => (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <Text style={styles.reqName}>{item.medicine_name}</Text>
-        <View style={[styles.badge, item.status === 'open' ? styles.badgeOpen : styles.badgeClosed]}>
-          <Text style={styles.badgeText}>{item.status.toUpperCase()}</Text>
+  const renderRequest = ({ item }: { item: any }) => {
+    const pharmacyChats = new Map();
+    if (item.messages) {
+      item.messages.forEach((msg: any) => {
+        if (msg.sender_id !== user!.id) {
+          if (!pharmacyChats.has(msg.sender_id)) {
+            pharmacyChats.set(msg.sender_id, { 
+              id: msg.sender_id, 
+              name: msg.users?.full_name || 'Pharmacy',
+              avatar: msg.users?.avatar_url
+            });
+          }
+        }
+      });
+    }
+    const chatList = Array.from(pharmacyChats.values());
+
+    return (
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <Text style={styles.reqName}>{item.medicine_name || 'Prescription Upload'}</Text>
+          <View style={[styles.badge, item.status === 'pending' ? styles.badgeOpen : styles.badgeClosed]}>
+            <Text style={styles.badgeText}>{item.status.toUpperCase()}</Text>
+          </View>
         </View>
-      </View>
-      {item.description ? <Text style={styles.reqDesc}>{item.description}</Text> : null}
-      
-      {item.request_responses && item.request_responses.length > 0 && (
+        {item.description ? <Text style={styles.reqDesc}>{item.description}</Text> : null}
+        
         <View style={styles.responsesContainer}>
-          <Text style={styles.responsesTitle}>Pharmacy Responses:</Text>
-          {item.request_responses.map((resp: any) => (
-            <View key={resp.id} style={styles.responseItem}>
-              <Text style={styles.respPharmacy}>{resp.pharmacies.name}</Text>
-              <Text style={styles.respDetails}>Rs. {resp.price} - {resp.notes}</Text>
-            </View>
+          <Text style={styles.responsesTitle}>
+            {chatList.length > 0 ? 'Messages from Pharmacies:' : 'Waiting for pharmacies to reply...'}
+          </Text>
+          
+          {chatList.map((chat: any) => (
+            <TouchableOpacity 
+              key={chat.id} 
+              style={styles.chatButton}
+              onPress={() => router.push(`/(customer)/chat?requestId=${item.id}&pharmacyId=${chat.id}&pharmacyName=${chat.name}`)}
+            >
+              <View style={styles.chatAvatarContainer}>
+                {chat.avatar ? (
+                   <Image source={{uri: chat.avatar}} style={styles.chatAvatar} contentFit="cover" />
+                ) : (
+                   <MaterialCommunityIcons name="storefront" size={24} color="#0066FF" />
+                )}
+              </View>
+              <View style={{flex: 1}}>
+                <Text style={styles.chatPharmacyName}>{chat.name}</Text>
+                <Text style={styles.chatSubText}>Tap to open chat</Text>
+              </View>
+              <MaterialCommunityIcons name="chevron-right" size={24} color="#CBD5E1" />
+            </TouchableOpacity>
           ))}
         </View>
-      )}
-    </View>
-  );
+      </View>
+    );
+  };
 
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.title}>My Requests</Text>
+        <Text style={styles.title}>My Orders</Text>
         <TouchableOpacity style={styles.addBtn} onPress={() => setModalVisible(true)}>
           <MaterialCommunityIcons name="plus" size={24} color="#FFF" />
         </TouchableOpacity>
       </View>
 
       {loading ? (
-        <ActivityIndicator size="large" color="#007BFF" style={{ marginTop: 40 }} />
+        <ActivityIndicator size="large" color="#0066FF" style={{ marginTop: 40 }} />
       ) : requests.length === 0 ? (
-        <Text style={styles.emptyText}>No requests made yet.</Text>
+        <View style={styles.emptyContainer}>
+          <MaterialCommunityIcons name="basket-outline" size={64} color="#CBD5E1" />
+          <Text style={styles.emptyText}>You have no active orders.</Text>
+        </View>
       ) : (
         <FlatList
           data={requests}
@@ -157,7 +193,7 @@ export default function CustomerRequests() {
       <Modal visible={modalVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Request Medicine</Text>
+            <Text style={styles.modalTitle}>Place New Order</Text>
             
             <Text style={styles.label}>Medicine Name (if known)</Text>
             <TextInput style={styles.input} value={medicineName} onChangeText={setMedicineName} placeholder="e.g. Amoxicillin 500mg" />
@@ -167,7 +203,7 @@ export default function CustomerRequests() {
             
             <Text style={styles.label}>Or Upload Prescription</Text>
             <TouchableOpacity style={styles.uploadBtn} onPress={handleUploadPrescription}>
-              <MaterialCommunityIcons name="camera" size={24} color="#007BFF" />
+              <MaterialCommunityIcons name="camera" size={24} color="#0066FF" />
               <Text style={styles.uploadBtnText}>{prescriptionUrl ? 'Image Selected' : 'Tap to Upload'}</Text>
             </TouchableOpacity>
 
@@ -176,7 +212,7 @@ export default function CustomerRequests() {
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.modalBtn, styles.saveBtn]} onPress={handleSubmitRequest} disabled={submitting}>
-                {submitting ? <ActivityIndicator color="#FFF" /> : <Text style={styles.saveBtnText}>Submit</Text>}
+                {submitting ? <ActivityIndicator color="#FFF" /> : <Text style={styles.saveBtnText}>Submit Order</Text>}
               </TouchableOpacity>
             </View>
           </View>
@@ -187,7 +223,7 @@ export default function CustomerRequests() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F4F7FB' },
+  container: { flex: 1, backgroundColor: '#F8FAFC' },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -195,52 +231,55 @@ const styles = StyleSheet.create({
     padding: 20,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: '#F1F5F9',
   },
-  title: { fontSize: 20, fontWeight: '700', color: '#1A365D' },
+  title: { fontSize: 24, fontWeight: '800', color: '#0F172A' },
   addBtn: {
-    backgroundColor: '#007BFF',
+    backgroundColor: '#0066FF',
     padding: 8,
-    borderRadius: 8,
+    borderRadius: 12,
   },
-  list: { padding: 20 },
+  list: { padding: 16 },
   card: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 16,
     marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
+    shadowColor: '#64748B',
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.05,
-    shadowRadius: 5,
-    elevation: 3,
+    shadowRadius: 8,
+    elevation: 2,
   },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  reqName: { fontSize: 18, fontWeight: '700', color: '#1A365D' },
-  badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 },
-  badgeOpen: { backgroundColor: '#EBF8FF' },
-  badgeClosed: { backgroundColor: '#E2E8F0' },
-  badgeText: { fontSize: 10, fontWeight: '700', color: '#007BFF' },
-  reqDesc: { fontSize: 14, color: '#718096', marginTop: 8 },
-  emptyText: { textAlign: 'center', color: '#718096', marginTop: 40 },
+  reqName: { fontSize: 18, fontWeight: '700', color: '#0F172A' },
+  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
+  badgeOpen: { backgroundColor: '#EFF6FF' },
+  badgeClosed: { backgroundColor: '#F1F5F9' },
+  badgeText: { fontSize: 11, fontWeight: '700', color: '#0066FF' },
+  reqDesc: { fontSize: 14, color: '#475569', marginTop: 8 },
+  emptyContainer: { alignItems: 'center', marginTop: 80 },
+  emptyText: { textAlign: 'center', color: '#64748B', marginTop: 16, fontSize: 16, fontWeight: '500' },
   
-  responsesContainer: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#E2E8F0' },
-  responsesTitle: { fontSize: 12, fontWeight: '600', color: '#A0AEC0', marginBottom: 8, textTransform: 'uppercase' },
-  responseItem: { backgroundColor: '#F7FAFC', padding: 12, borderRadius: 8, marginBottom: 8 },
-  respPharmacy: { fontSize: 14, fontWeight: '600', color: '#2D3748' },
-  respDetails: { fontSize: 14, color: '#4A5568', marginTop: 4 },
+  responsesContainer: { marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+  responsesTitle: { fontSize: 13, fontWeight: '600', color: '#94A3B8', marginBottom: 12, textTransform: 'uppercase' },
+  chatButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F8FAFC', padding: 12, borderRadius: 12, marginBottom: 8 },
+  chatAvatarContainer: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+  chatAvatar: { width: 40, height: 40, borderRadius: 20 },
+  chatPharmacyName: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
+  chatSubText: { fontSize: 13, color: '#64748B' },
 
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
   modalContent: { backgroundColor: '#FFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24 },
-  modalTitle: { fontSize: 20, fontWeight: '700', color: '#1A365D', marginBottom: 20 },
-  label: { fontSize: 14, fontWeight: '600', color: '#4A5568', marginBottom: 8 },
-  input: { borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 8, padding: 12, fontSize: 16, marginBottom: 16 },
-  uploadBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#EBF8FF', padding: 16, borderRadius: 8, borderStyle: 'dashed', borderWidth: 1, borderColor: '#007BFF', marginBottom: 20 },
-  uploadBtnText: { color: '#007BFF', fontWeight: '600', marginLeft: 8 },
-  modalActions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
-  modalBtn: { flex: 1, paddingVertical: 14, borderRadius: 10, alignItems: 'center', marginHorizontal: 5 },
-  cancelBtn: { backgroundColor: '#EDF2F7' },
-  saveBtn: { backgroundColor: '#007BFF' },
-  cancelBtnText: { color: '#4A5568', fontWeight: '600', fontSize: 16 },
+  modalTitle: { fontSize: 20, fontWeight: '700', color: '#0F172A', marginBottom: 20 },
+  label: { fontSize: 14, fontWeight: '600', color: '#475569', marginBottom: 8 },
+  input: { borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, padding: 14, fontSize: 16, marginBottom: 16, backgroundColor: '#F8FAFC' },
+  uploadBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#EFF6FF', padding: 16, borderRadius: 12, borderStyle: 'dashed', borderWidth: 1, borderColor: '#0066FF', marginBottom: 24 },
+  uploadBtnText: { color: '#0066FF', fontWeight: '600', marginLeft: 8 },
+  modalActions: { flexDirection: 'row', justifyContent: 'space-between' },
+  modalBtn: { flex: 1, paddingVertical: 16, borderRadius: 12, alignItems: 'center', marginHorizontal: 6 },
+  cancelBtn: { backgroundColor: '#F1F5F9' },
+  saveBtn: { backgroundColor: '#0066FF' },
+  cancelBtnText: { color: '#475569', fontWeight: '700', fontSize: 16 },
   saveBtnText: { color: '#FFF', fontWeight: '700', fontSize: 16 },
 });
