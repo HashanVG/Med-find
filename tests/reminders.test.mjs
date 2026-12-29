@@ -1,12 +1,51 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validate, eventsOn, nextAlerts, dayKey, shift } from '../frontend/utils/reminders.ts';
+import { validate, eventsOn, nextAlerts, dayKey, shift, recentAlertKeys, removeCompleted } from '../frontend/utils/reminders.ts';
 
 const day = '2027-01-04';
 const at = time => new Date(day + 'T' + time + ':00').getTime();
 const plan = {id:'a',name:'Example',dose:'User input',meal:'',days:[1,3],times:['08:00','19:00'],
   start:day,end:'2027-01-06',refill:'',alarm:true,created:at('07:30')};
 const state = {plans:[plan],log:{}};
+test('Taken and Skip retire only the final occurrence and retain history', () => {
+  const once = {...plan,end:day,alarm:false};
+  const [first,last] = eventsOn(once,day);
+  const log = {[first.key]:{result:'Taken'}};
+  assert.equal(removeCompleted({plans:[once],log},day).plans.length,1);
+  log[last.key] = {result:'Snoozed'};
+  assert.equal(removeCompleted({plans:[once],log},day).plans.length,1);
+  for (const result of ['Taken','Skipped']) {
+    log[last.key] = {result};
+    assert.deepEqual(removeCompleted({plans:[once],log},day),{plans:[],log});
+    assert.deepEqual(removeCompleted({plans:[plan],log},day).plans,[plan]);
+  }
+});
+test('retire on last selected weekday but preserve a pending refill', () => {
+  const final = {...plan,end:shift(day,1)};
+  const log = Object.fromEntries(eventsOn(final,day).map(e=>[e.key,{result:'Taken'}]));
+  assert.equal(removeCompleted({plans:[final],log},day).plans.length,0);
+  const refill = {...final,refill:shift(day,2)};
+  assert.equal(removeCompleted({plans:[refill],log},day).plans.length,1);
+});
+test('a delayed Android alarm survives resume only if it is still due and unmarked', () => {
+  const first = eventsOn(plan,day)[0];
+  const now = at('08:05');
+  assert.deepEqual(recentAlertKeys(state,now),[first.key]);
+  assert.deepEqual(recentAlertKeys(state,at('09:01')),[]);
+  for (const result of ['Taken','Skipped','Snoozed']) {
+    const log = {[first.key]:{result,recorded:at('08:01')}};
+    assert.deepEqual(recentAlertKeys({...state,log},now),[]);
+  }
+  assert.deepEqual(recentAlertKeys({plans:[],log:{}},now),[]);
+  assert.deepEqual(recentAlertKeys({plans:[{...plan,alarm:false}],log:{}},now),[]);
+});
+test('snooze uses the notification tap time even when login takes several minutes', () => {
+  const first = eventsOn(plan,day)[0];
+  const log = {[first.key]:{result:'Snoozed',recorded:at('08:02')}};
+  assert.equal(nextAlerts({...state,log},at('08:09'))[0].at,at('08:12'));
+  assert.equal(nextAlerts({...state,log},at('08:15'))[0].at,at('19:00'));
+  assert.deepEqual(recentAlertKeys({...state,log},at('08:15')),[first.key]);
+});
 test('local schedule respects weekdays, creation time and inclusive dates', () => {
   assert.equal(validate(plan),'');
   assert.equal(shift('2028-02-28',1),'2028-02-29');

@@ -17,3 +17,7 @@ export function placeDeliveryOrder(checkout: Checkout) {
 export function advanceOrder(orderNumber: number, status: string) {
   return supabase.rpc('mf_advance_order', { p_order: orderNumber, p_status: status });
 }
+
+export function hideFinishedOrder(orderNumber: number) {
+  return supabase.rpc('mf_hide_finished_order', { p_order: orderNumber });
+}

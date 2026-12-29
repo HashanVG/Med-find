@@ -2,7 +2,7 @@
   "expo": {
     "name": "Medi Finder",
     "slug": "Med-find",
-    "version": "1.0.1",
+    "version": "1.0.6",
     "orientation": "portrait",
     "icon": "./frontend/assets/images/medi-finder.png",
     "scheme": "medfind",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.medifinder.app",
-      "versionCode": 2,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#0066FF",
         "foregroundImage": "./frontend/assets/images/medi-finder-mark.png",
@@ -30,7 +30,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0066FF",
+          "backgroundColor": "#007BFF",
           "android": {
             "image": "./frontend/assets/images/medi-finder-mark.png",
             "imageWidth": 128

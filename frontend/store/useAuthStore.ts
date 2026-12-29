@@ -34,5 +34,5 @@ export const useAuthStore = create<AuthState>((set) => ({
   setIsLoading: (isLoading) => set({ isLoading }),
   setIsRegistering: (isRegistering) => set({ isRegistering }),
   setIsLoggingIn: (isLoggingIn) => set({ isLoggingIn }),
-  signOut: () => set({ user: null, session: null, role: null, isApproved: null }),
+  signOut: () => set({ user: null, session: null, role: null, isApproved: null, isLoggingIn: false, isRegistering: false }),
 }));

@@ -3,8 +3,10 @@ import { AppState, KeyboardAvoidingView, Modal, Platform, SafeAreaView, ScrollVi
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { removeCompleted } from '../utils/reminders';
+import { androidRequest, packaged } from '../utils/androidDevice';
 import { dayKey, dueTime, eventsOn, shift, validate, type Event, type Plan, type Result, type Schedule, type Source } from '../utils/reminders';
-import { listenForAlerts, supportsAlerts, syncAlerts } from '../utils/reminderAlerts';
+import { exactWarning, listenForAlerts, notificationWarning, openAlertSettings, supportsAlerts, syncAlerts } from '../utils/reminderAlerts';
 
 const openContext = createContext<(createNew?: boolean) => void>(() => {});
 export const useReminders = () => useContext(openContext);
@@ -48,14 +50,14 @@ export function ReminderProvider({uid, children}: React.PropsWithChildren<{uid?:
     AsyncStorage.setItem(storageKey, JSON.stringify(next)).catch(() => fail('Could not save changes on this device.'));
     syncAlerts(uid, next, ask).then(report);
   }
-  function record(event: Event, result?: Result) {
+  function record(event: Event, result?: Result, recorded = Date.now()) {
     const latest = current.current;
     if (!latest) return;
     const log = {...latest.log};
-    if (result) log[event.key] = {result, due: event.at, recorded: Date.now()};
+    if (result) log[event.key] = {result, due: event.at, recorded};
     else delete log[event.key];
     tick(Date.now());
-    save({...latest, log}, result === 'Snoozed');
+    save(removeCompleted({...latest, log}), result === 'Snoozed');
   }
   useEffect(() => {
     if (!uid) return;
@@ -63,9 +65,13 @@ export function ReminderProvider({uid, children}: React.PropsWithChildren<{uid?:
     AsyncStorage.getItem(storageKey).then(raw => {
       if (!active) return;
       const data: Schedule = raw ? JSON.parse(raw) : empty();
-      current.current = data;
-      setState(data);
-      syncAlerts(uid, data).then(report);
+      const cleaned = removeCompleted(data);
+      if (cleaned !== data) save(cleaned);
+      else {
+        current.current = data;
+        setState(data);
+        syncAlerts(uid, data).then(report);
+      }
     }).catch(() => fail('Unable to read reminders on this device.'));
     const listener = AppState.addEventListener('change', status => {
       if (status !== 'active') return;
@@ -75,16 +81,22 @@ export function ReminderProvider({uid, children}: React.PropsWithChildren<{uid?:
     const refreshPermission = () => {
       if (current.current) syncAlerts(uid, current.current).then(report);
     };
-    if (Platform.OS === 'web') window.addEventListener('medifinder-permission', refreshPermission);
+    if (Platform.OS === 'web') {
+      window.addEventListener('medifinder-permission', refreshPermission);
+      window.addEventListener('medifinder-resume', refreshPermission);
+    }
     return () => {
       active = false;
       listener.remove();
-      if (Platform.OS === 'web') window.removeEventListener('medifinder-permission', refreshPermission);
+      if (Platform.OS === 'web') {
+        window.removeEventListener('medifinder-permission', refreshPermission);
+        window.removeEventListener('medifinder-resume', refreshPermission);
+      }
     };
   }, [uid, storageKey]);
   useEffect(() => {
     if (!uid || !ready || !supportsAlerts) return;
-    return listenForAlerts(uid, (key, action) => {
+    return listenForAlerts(uid, (key, action, recorded) => {
       const data = current.current;
       const [id, day] = key.split('/');
       const plan = data?.plans.find(p => p.id === id);
@@ -94,7 +106,7 @@ export function ReminderProvider({uid, children}: React.PropsWithChildren<{uid?:
       open();
       const previous = data.log[key];
       if (previous && previous.result !== 'Snoozed') return;
-      if (action === 'Taken' || action === 'Skipped' || action === 'Snoozed') record(event, action);
+      if (action === 'Taken' || action === 'Skipped' || action === 'Snoozed') record(event, action, recorded);
       if (day !== dayKey()) select(action === 'Snoozed' ? 'Today' : 'History');
     });
   }, [uid, ready]);
@@ -108,7 +120,8 @@ export function ReminderProvider({uid, children}: React.PropsWithChildren<{uid?:
     ...eventsOn(p, today),
     ...eventsOn(p, shift(today, -1)).filter(e => state.log[e.key]?.result === 'Snoozed' &&
       dayKey(new Date(dueTime(e,state.log))) === today)
-  ]).sort((a,b) => dueTime(a,state.log) - dueTime(b,state.log)) ?? [];
+  ]).filter(e => !state.log[e.key] || state.log[e.key].result === 'Snoozed')
+    .sort((a,b) => dueTime(a,state.log) - dueTime(b,state.log)) ?? [];
   function reorder(source: Source) {
     show(false);
     router.push({pathname:'/(customer)/delivery-orders', params:{
@@ -143,6 +156,15 @@ export function ReminderProvider({uid, children}: React.PropsWithChildren<{uid?:
             <View style={s.tabs}>{tabs.map(t => <Button key={t} title={t} active={t === tab} press={() => {remove(''); select(t);}} />)}</View>
             <ScrollView contentContainerStyle={s.list}>
               <Text style={s.note}>Saved on this device only. {notice}</Text>
+              {packaged && tab === 'Today' && <Button title="Test alarm in 10 seconds" press={async () => {
+                try {
+                  const status = await androidRequest('test-alarm', {});
+                  report(!status.enabled ? notificationWarning : !status.exact ? exactWarning : 'Test alarm set for 10 seconds from now.');
+                } catch { fail('Could not start the test alarm.'); }
+              }} />}
+              {(notice === exactWarning || notice === notificationWarning) &&
+                <Button title={notice === exactWarning ? 'Open Alarms & reminders' : 'Open notification settings'}
+                  press={() => openAlertSettings(notice === exactWarning).catch(() => fail('Open Android settings for Medi Finder.'))} />}
               {tab === 'Today' && <>
                 <Text style={s.title}>{new Date(now).toLocaleDateString([], {weekday:'long',month:'long',day:'numeric'})}</Text>
                 {!events.length && <View style={s.card}>
@@ -153,16 +175,15 @@ export function ReminderProvider({uid, children}: React.PropsWithChildren<{uid?:
                 </View>}
                 {events.map(e => {
                   const entry = state.log[e.key];
-                  const done = entry && entry.result !== 'Snoozed';
                   const at = dueTime(e,state.log);
-                  const status = done ? entry.result : at < now - 60000 ? 'Past due · unmarked' :
+                  const status = at < now - 60000 ? 'Past due · unmarked' :
                     at <= now ? 'Due now' : entry ? 'Snoozed' : 'Upcoming';
                   return <View key={e.key} style={s.card}>
                     <View style={s.row}><Text style={s.time}>{clock(at)}</Text>
-                      <Text style={[s.note,{color:done ? '#047857' : '#92400E'}]}>{status}</Text></View>
+                      <Text style={[s.note,{color:'#92400E'}]}>{status}</Text></View>
                     <Text style={s.title}>{e.refill ? 'Refill reminder' : 'Medicine reminder'}</Text>
                     <View style={s.row}>
-                      {done ? <Button title="Undo" press={() => record(e)} /> : e.refill ?
+                      {e.refill ?
                         <Button title="Refilled" active press={() => record(e,'Refilled')} /> : <>
                         <Button title="Taken" active press={() => record(e,'Taken')} />
                         {e.plan.alarm && at <= now && <Button title="Snooze 10m" press={() => record(e,'Snoozed')} />}
@@ -177,7 +198,8 @@ export function ReminderProvider({uid, children}: React.PropsWithChildren<{uid?:
                 {!state.plans.length && <Button title="Add reminder" active press={() => edit(blank())} />}
                 {state.plans.map(p => <View key={p.id} style={s.card}>
                   <Text style={s.time}>{p.times.join('  ·  ')}</Text>
-                  <Text style={s.note}>{p.days.length === 7 ? 'Daily' : days.filter((_,i)=>p.days.includes(i)).join(', ')} · {p.start} → {p.end || 'Ongoing'}</Text>
+                  <Text style={s.note}>{p.end === p.start ? 'Once · ' + p.start :
+                    (p.days.length === 7 ? 'Daily' : days.filter((_,i)=>p.days.includes(i)).join(', ')) + ' · ' + p.start + ' → ' + (p.end || 'Ongoing')}</Text>
                   <Text style={s.note}>Alerts {p.alarm ? 'on' : 'off'}{p.refill ? ' · Refill ' + p.refill : ''}</Text>
                   {p.source && <Text style={s.note}>{p.source.shopName}</Text>}
                   {deleting === p.id ? <>
@@ -211,7 +233,12 @@ export function ReminderProvider({uid, children}: React.PropsWithChildren<{uid?:
 
 function Editor({plan: p, change, submit}: {plan: Plan; change: (p:Plan)=>void; submit:(p:Plan)=>void}) {
   const [error, setError] = useState('');
-  const update = (values: Partial<Plan>) => {change({...p,...values}); setError('');};
+  const once = p.start === p.end;
+  const update = (values: Partial<Plan>) => {
+    if (once && values.start !== undefined && values.end === undefined) values.end = values.start;
+    change({...p,...values});
+    setError('');
+  };
   const [custom, setCustom] = useState(p.days.length !== 7 || !!p.end || p.start > dayKey() || !!p.refill);
   function field(key:'start'|'end'|'refill', label:string, hint:string) {
     return <View style={{gap:6}}>
@@ -252,16 +279,24 @@ function Editor({plan: p, change, submit}: {plan: Plan; change: (p:Plan)=>void; 
       <Button title="+ Add time" press={() => update({times:[...p.times,'']})} />
     </View>
     <View style={s.card}>
+      <View style={s.row}>
+        <Button title="Once" active={p.end === p.start} press={() => {
+          const start = p.start < dayKey() ? dayKey() : p.start;
+          update({start,end:start,days:[0,1,2,3,4,5,6]}); setCustom(true);
+        }} />
+        <Button title="Daily" active={!p.end && p.days.length === 7} press={() =>
+          update({end:'',days:[0,1,2,3,4,5,6]})} />
+      </View>
       <TouchableOpacity style={s.row} accessibilityRole="button" accessibilityState={{expanded:custom}} onPress={() => setCustom(!custom)}>
-        <Text style={[s.label,{flex:1}]}>{p.days.length === 7 ? 'Every day' : days.filter((_,i)=>p.days.includes(i)).join(', ') || 'Select days'}</Text>
+        <Text style={[s.label,{flex:1}]}>{p.end === p.start ? 'Once · ' + p.start : p.days.length === 7 ? 'Every day' : days.filter((_,i)=>p.days.includes(i)).join(', ') || 'Select days'}</Text>
         <Text style={{color:blue}}>Days & dates</Text>
         <Ionicons name={custom?'chevron-up':'chevron-down'} size={18} color={blue} />
       </TouchableOpacity>
       {custom && <>
-      <View style={s.row}>{days.map((d,i) => <Button key={d} title={d} active={p.days.includes(i)}
-        press={() => update({days:p.days.includes(i) ? p.days.filter(v=>v!==i) : [...p.days,i]})} />)}</View>
-      {field('start','Start date','YYYY-MM-DD')}
-      {field('end','End date · optional','YYYY-MM-DD')}
+      {!once && <View style={s.row}>{days.map((d,i) => <Button key={d} title={d} active={p.days.includes(i)}
+        press={() => update({days:p.days.includes(i) ? p.days.filter(v=>v!==i) : [...p.days,i]})} />)}</View>}
+      {field('start',once ? 'Reminder date' : 'Start date','YYYY-MM-DD')}
+      {!once && field('end','End date · optional','YYYY-MM-DD')}
       {!!p.refill && field('refill','Refill reminder · 09:00','YYYY-MM-DD')}
       </>}
     </View>
@@ -276,6 +311,8 @@ function Editor({plan: p, change, submit}: {plan: Plan; change: (p:Plan)=>void; 
     <Button active title="Save reminder" press={() => {
       const issue = validate(p);
       if (issue) return setError(issue);
+      if (p.alarm && p.start === p.end && !eventsOn(p,p.start).some(e => e.at > Date.now()))
+        return setError('Choose a future time for this one-time alarm.');
       submit({...p, times:[...p.times].sort()});
     }} />
   </ScrollView>;

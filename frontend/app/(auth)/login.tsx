@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
-import { supabase } from '@backend/supabase';
+import { getLoginEmail, saveLoginEmail, setPersistentSession, supabase } from '@backend/supabase';
 import { useAuthStore } from '../../store/useAuthStore';
 import { Modal } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
@@ -22,6 +22,17 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
+  const edited = useRef(false);
+  useEffect(() => {
+    let active = true;
+    getLoginEmail().then(saved => {
+      if (active && saved && !edited.current) {
+        setEmail(saved);
+        setRememberMe(true);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
@@ -32,24 +43,31 @@ export default function LoginScreen() {
   const handleLogin = async () => {
     setErrorMsg('');
     
-    if (!email || !password) {
+    if (!email.trim() || !password) {
       setErrorMsg('Please fill in all fields');
       return;
     }
     
     setIsLoggingIn(true);
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    if (error) {
-      setErrorMsg('Invalid email or password');
-      setLoading(false);
-      setIsLoggingIn(false);
-    } else {
+    setPersistentSession(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(), password,
+      });
+      if (error) {
+        setErrorMsg('Invalid email or password');
+        setIsLoggingIn(false);
+        return;
+      }
+      await saveLoginEmail(email, rememberMe).catch(() => {});
+      setPassword('');
+      setEmail('');
       setShowSuccessModal(true);
+    } catch {
+      setErrorMsg('Could not sign in. Please try again.');
+      setIsLoggingIn(false);
+    } finally {
       setLoading(false);
     }
   };
@@ -80,7 +98,7 @@ export default function LoginScreen() {
               placeholder="Enter your email"
               placeholderTextColor="#A0AEC0"
               value={email}
-              onChangeText={setEmail}
+              onChangeText={value => { edited.current = true; setEmail(value); }}
               autoCapitalize="none"
               keyboardType="email-address"
             />
@@ -97,8 +115,10 @@ export default function LoginScreen() {
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
               />
-              <TouchableOpacity 
-                style={styles.eyeIcon} 
+              <TouchableOpacity
+                style={styles.eyeIcon}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                 onPress={() => setShowPassword(!showPassword)}
               >
                 <Ionicons 
@@ -111,16 +131,18 @@ export default function LoginScreen() {
           </View>
 
           <View style={styles.optionsRow}>
-            <TouchableOpacity 
-              style={styles.rememberMeContainer} 
-              onPress={() => setRememberMe(!rememberMe)}
-            >
-              <MaterialCommunityIcons 
-                name={rememberMe ? "checkbox-marked" : "checkbox-blank-outline"} 
-                size={20} 
-                color={rememberMe ? "#007BFF" : "#A0AEC0"} 
-              />
-              <Text style={styles.rememberMeText}>Remember me</Text>
+            <TouchableOpacity
+              accessibilityRole="checkbox" accessibilityLabel="Remember me"
+              accessibilityState={{checked:rememberMe, disabled:loading}}
+              disabled={loading} style={styles.remember}
+              onPress={() => {
+                edited.current = true;
+                if (rememberMe) void saveLoginEmail('', false).catch(() => {});
+                setRememberMe(!rememberMe);
+              }}>
+              <MaterialCommunityIcons name={rememberMe ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                size={22} color={rememberMe ? '#007BFF' : '#64748B'} />
+              <Text style={{color:'#334155',fontWeight:'600'}}>Remember me</Text>
             </TouchableOpacity>
             
             <TouchableOpacity onPress={() => {
@@ -271,30 +293,31 @@ const styles = StyleSheet.create({
   },
   passwordInput: {
     flex: 1,
-    paddingHorizontal: 16,
+    minWidth: 0,
+    flexShrink: 1,
+    paddingLeft: 16,
+    paddingRight: 4,
     paddingVertical: 14,
     fontSize: 16,
     color: '#2D3748',
   },
   eyeIcon: {
-    padding: 14,
+    width: 48,
+    height: 48,
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   optionsRow: {
+    marginBottom: 18,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20,
+    flexWrap: 'wrap',
     paddingHorizontal: 4,
   },
-  rememberMeContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  rememberMeText: {
-    marginLeft: 8,
-    fontSize: 14,
-    color: '#4A5568',
-    fontWeight: '500',
+  remember: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44,
   },
   forgotPasswordText: {
     fontSize: 14,

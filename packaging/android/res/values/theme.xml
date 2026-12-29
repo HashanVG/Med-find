@@ -1,0 +1,9 @@
+<resources>
+    <style name="MediTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#007BFF</item>
+        <item name="android:statusBarColor">#007BFF</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#F4F7FB</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

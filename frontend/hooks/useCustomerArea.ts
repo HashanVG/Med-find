@@ -1,23 +1,69 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { Alert, AppState, Linking, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import type { Coordinates } from '../utils/location';
+import { androidRequest, packaged } from '../utils/androidDevice';
 
 export type Area = Coordinates & { name: string };
 
-async function currentPosition(prompt: boolean): Promise<Coordinates> {
+const denied = 'Allow location access while using the app, or choose an area.';
+const disabled = 'Turn on Location in your phone settings, or choose an area.';
+
+function offerSettings(permission: boolean) {
+  Alert.alert(permission ? 'Allow location access' : 'Turn on Location', permission ? denied : disabled, [
+    { text: 'Not now', style: 'cancel' },
+    { text: 'Open settings', onPress: () => {
+      const open = !permission && Platform.OS === 'android'
+        ? Linking.sendIntent('android.settings.LOCATION_SOURCE_SETTINGS') : Linking.openSettings();
+      void open.catch(() => Alert.alert('Settings', permission ? denied : disabled));
+    } },
+  ]);
+}
+
+async function currentPosition(prompt: boolean, active: () => boolean): Promise<Coordinates> {
   if (Platform.OS === 'web') {
+    if (packaged) {
+      const status = await androidRequest('location', { ask: prompt });
+      if (!status.allowed) throw new Error(denied);
+      if (!status.enabled) throw new Error(disabled);
+    } else if (!window.isSecureContext) {
+      throw new Error('Browser location requires HTTPS or localhost. Use Expo Go or choose an area.');
+    } else if (!prompt && navigator.permissions) {
+      const status = await navigator.permissions.query({name:'geolocation'}).catch(() => null);
+      if (status && status.state !== 'granted') throw new Error(denied);
+    }
+    if (!active()) throw new Error('Cancelled');
     return new Promise((resolve, reject) => {
       navigator.geolocation.getCurrentPosition(
-        ({ coords }) => resolve(coords), reject,
-        { maximumAge: 0, enableHighAccuracy: true, timeout: 15000 },
+        ({ coords }) => resolve(coords),
+        error => reject(new Error(error.code === 1 ? denied : 'No GPS fix')),
+        { maximumAge: 30000, enableHighAccuracy: true, timeout: 20000 },
       );
     });
   }
-  const permission = await (prompt ? Location.requestForegroundPermissionsAsync() : Location.getForegroundPermissionsAsync());
-  if (!permission.granted) throw new Error('Location permission denied');
-  const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-  return position.coords;
+  let permission = await Location.getForegroundPermissionsAsync();
+  if (!permission.granted && prompt && active()) {
+    if (permission.canAskAgain) permission = await Location.requestForegroundPermissionsAsync();
+    else offerSettings(true);
+  }
+  if (!permission.granted) throw new Error(denied);
+  if (!await Location.hasServicesEnabledAsync()) {
+    if (prompt && active() && Platform.OS === 'android') {
+      try { await Location.enableNetworkProviderAsync(); }
+      catch { if (active()) offerSettings(false); }
+    } else if (prompt && active()) offerSettings(false);
+    if (!await Location.hasServicesEnabledAsync()) throw new Error(disabled);
+  }
+  if (!active()) throw new Error('Cancelled');
+  // Start the fix timeout only after permission and device settings are resolved.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const position = await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false }),
+      new Promise<never>((_,reject) => { timer = setTimeout(() => reject(new Error('No GPS fix')), 20000); }),
+    ]);
+    return position.coords;
+  } finally { clearTimeout(timer); }
 }
 
 export function useAreaSource(customerId?: string) {
@@ -25,43 +71,47 @@ export function useAreaSource(customerId?: string) {
   const [locating, setLocating] = useState(true);
   const [locationError, setLocationError] = useState('');
   const request = useRef(0);
+  const inFlight = useRef(false);
   const manual = useRef(false);
   const hasFix = useRef(false);
 
   const selectArea = (next: Area) => {
     // A late GPS response must never replace a manually selected area.
     request.current++;
+    inFlight.current = false;
     manual.current = true;
     setArea(next);
     setLocating(false);
     setLocationError('');
   };
 
-  const refresh = useCallback(async (prompt: boolean) => {
-    if (!customerId || manual.current) return;
+  const refresh = useCallback(async (prompt: boolean, force = false) => {
+    if (!customerId || manual.current || (inFlight.current && !force)) return;
+    inFlight.current = true;
     const id = ++request.current;
     if (!hasFix.current) setLocating(true);
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const { latitude, longitude } = await Promise.race([
-        currentPosition(prompt),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('Location timeout')), 20000);
-        }),
-      ]);
+      const { latitude, longitude } = await currentPosition(prompt, () => request.current === id);
       if (request.current === id) {
         hasFix.current = true;
         setLocationError('');
         setArea({ latitude, longitude, name: 'Current location' });
       }
-    } catch {
+    } catch (error) {
       if (request.current === id) {
-        setLocationError(hasFix.current ? 'Showing your last known location.' :
-          'Could not get your location. Allow location access or choose an area.');
+        const message = error instanceof Error ? error.message : '';
+        if (message === denied || message === disabled || message.startsWith('Browser location')) {
+          hasFix.current = false;
+          setArea(null);
+          setLocationError(message);
+        } else setLocationError(hasFix.current ? 'Showing your last known location.' :
+          'Could not find your position. Retry or choose an area.');
       }
     } finally {
-      clearTimeout(timer);
-      if (request.current === id) setLocating(false);
+      if (request.current === id) {
+        inFlight.current = false;
+        setLocating(false);
+      }
     }
   }, [customerId]);
 
@@ -69,20 +119,24 @@ export function useAreaSource(customerId?: string) {
     manual.current = false;
     hasFix.current = false;
     setArea(null);
-    refresh(true);
+    refresh(true, true);
   }, [refresh]);
 
   useEffect(() => {
     if (!customerId) return;
+    const onDeviceChange = () => refresh(false, true);
+    if (packaged) window.addEventListener('medifinder-location', onDeviceChange);
     locate();
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') refresh(false);
     });
     const timer = setInterval(() => {
-      if (AppState.currentState === 'active' && (hasFix.current || Platform.OS !== 'web')) refresh(false);
+      if (AppState.currentState === 'active' && (hasFix.current || packaged || Platform.OS !== 'web')) refresh(false);
     }, 60000);
     return () => {
       request.current++;
+      inFlight.current = false;
+      if (packaged) window.removeEventListener('medifinder-location', onDeviceChange);
       clearInterval(timer);
       subscription.remove();
     };

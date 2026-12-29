@@ -140,7 +140,7 @@ const s = StyleSheet.create({
   header: { padding: 20, backgroundColor: '#FFF', gap: 14 },
   title: { fontSize: 24, fontWeight: '800', color: '#0F172A' },
   search: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F1F5F9', gap: 10, paddingHorizontal: 14, borderRadius: 14 },
-  list: { padding: 16, paddingBottom: 145, gap: 10 },
+  list: { padding: 16, gap: 10 },
   card: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFF', padding: 16, gap: 12, borderRadius: 18, borderWidth: 1, borderColor: '#E2E8F0' },
   avatar: { height: 44, width: 44, borderRadius: 22, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, gap: 5 },

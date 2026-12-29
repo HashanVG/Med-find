@@ -24,7 +24,7 @@ import Animated, {
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { supabase } from '@backend/supabase';
+import { setPersistentSession, supabase } from '@backend/supabase';
 import { useAuthStore } from '../../store/useAuthStore';
 
 export default function RegisterScreen() {
@@ -227,6 +227,7 @@ export default function RegisterScreen() {
     }
 
     // 2. Create the user in Supabase Auth
+    setPersistentSession(false);
     const { data, error } = await supabase.auth.signUp({
       email,
       password,

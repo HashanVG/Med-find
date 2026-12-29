@@ -313,7 +313,7 @@ export default function DeliveryOrders() {
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#F8FAFC', paddingBottom: 120 },
+  screen: { flex: 1, backgroundColor: '#F8FAFC' },
   header: { padding: 18, backgroundColor: 'white', flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { flex: 1, fontSize: 22, fontWeight: '800', color: '#0F172A' },
   body: { padding: 16, gap: 14, width: '100%', maxWidth: 700, alignSelf: 'center' },

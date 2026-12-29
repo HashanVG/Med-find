@@ -6,7 +6,7 @@ export default function Orders() {
   return (
     <View style={styles.container}>
       <Text accessibilityRole="header" style={styles.title}>Orders</Text>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 150 }}>
+      <ScrollView contentContainerStyle={{ padding: 16 }}>
         <DeliveryHistory seller />
       </ScrollView>
     </View>

@@ -3,10 +3,11 @@ import { ReminderProvider } from '../../components/Reminders';
 import React, { useEffect } from 'react';
 import { Tabs } from 'expo-router';
 import { AreaContext, useAreaSource } from '../../hooks/useCustomerArea';
-import { CustomerTabHeight, tabBottom } from '../../hooks/useCustomerTabSpace';
+import { TabBarFrame } from '../../components/TabBarFrame';
 import { useAuthStore } from '../../store/useAuthStore';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
-import { View, Text, Platform, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { 
   useAnimatedStyle, 
   withSpring, 
@@ -61,10 +62,10 @@ function TabBarItem({ isFocused, label, routeName, onPress }: any) {
   );
 }
 
-function CustomTabBar({ state, descriptors, navigation, onHeight }: any) {
+function CustomTabBar({ state, descriptors, navigation }: any) {
   if (state.routes[state.index]?.name === 'chat') return null;
   return (
-    <View style={styles.tabBarContainer} onLayout={e => onHeight(e.nativeEvent.layout.height)}>
+    <TabBarFrame>
       <View style={styles.tabBar}>
         {state.routes.map((route: any, index: number) => {
           const { options } = descriptors[route.key];
@@ -92,7 +93,7 @@ function CustomTabBar({ state, descriptors, navigation, onHeight }: any) {
           );
         })}
       </View>
-    </View>
+    </TabBarFrame>
   );
 }
 
@@ -106,17 +107,17 @@ function HeaderLogo() {
 }
 
 export default function CustomerLayout() {
-  const [tabHeight, setTabHeight] = React.useState(68);
+  const { top } = useSafeAreaInsets();
   const customerId = useAuthStore(s => s.role === 'customer' ? s.user?.id : undefined);
   const location = useAreaSource(customerId);
   return (
     <AreaContext.Provider value={location}>
     <MessagingProvider>
     <ReminderProvider key={customerId} uid={customerId}>
-    <CustomerTabHeight.Provider value={tabHeight}>
     <Tabs
-      tabBar={(props) => <CustomTabBar {...props} onHeight={setTabHeight} />}
+      tabBar={(props) => <CustomTabBar {...props} />}
       screenOptions={{
+        headerStatusBarHeight: top + 6,
         headerStyle: { backgroundColor: '#F9FAFB' },
         headerShadowVisible: false,
         headerTitle: '',
@@ -132,7 +133,6 @@ export default function CustomerLayout() {
       <Tabs.Screen name="chat" options={{ href: null, tabBarStyle: { display: 'none' } }} />
       <Tabs.Screen name="pharmacy/[id]" options={{ href: null, tabBarStyle: { display: 'none' } }} />
     </Tabs>
-    </CustomerTabHeight.Provider>
     </ReminderProvider>
     </MessagingProvider>
     </AreaContext.Provider>
@@ -140,19 +140,6 @@ export default function CustomerLayout() {
 }
 
 const styles = StyleSheet.create({
-  tabBarContainer: {
-    position: 'absolute',
-    bottom: tabBottom,
-    left: 16,
-    right: 16,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    shadowColor: '#0066FF',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.15,
-    shadowRadius: 16,
-    elevation: 10,
-  },
   tabBar: {
     flexDirection: 'row',
     justifyContent: 'space-around',

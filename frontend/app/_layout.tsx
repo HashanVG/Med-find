@@ -1,10 +1,11 @@
 import '../global.css';
-import { Slot, useRouter, useSegments } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { View, ActivityIndicator, Button, StyleSheet, Text } from 'react-native';
+import { Stack, useRouter, useSegments } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { View, ActivityIndicator, Button, StyleSheet, Text, StatusBar, Platform } from 'react-native';
 import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '@backend/supabase';
-import { syncAlerts } from '../utils/reminderAlerts';
+import { useSessionGuard } from '../hooks/useSessionGuard';
+import { packaged, androidRequest } from '../utils/androidDevice';
 import AnimatedSplashScreen from '../components/AnimatedSplashScreen';
 
 export function ErrorBoundary({ error }: { error: Error }) {
@@ -18,40 +19,12 @@ export function ErrorBoundary({ error }: { error: Error }) {
 }
 
 export default function RootLayout() {
-  const { session, role, isApproved, isLoading, isRegistering, isLoggingIn, setSession, setUser, setRole, setIsApproved, setIsLoading } = useAuthStore();
+  const { session, role, isApproved, isLoading, isRegistering, isLoggingIn, setRole, setIsApproved, setIsLoading } = useAuthStore();
   const segments = useSegments();
   const router = useRouter();
   const [roleError, setRoleError] = useState(false);
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        fetchUserRole(session.user.id);
-      } else {
-        setIsLoading(false);
-      }
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (_event === 'SIGNED_OUT') void syncAlerts('', {plans: [], log: {}});
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        fetchUserRole(session.user.id);
-      } else {
-        setRole(null);
-        setIsLoading(false);
-      }
-    });
-
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, []);
-
-  const fetchUserRole = async (userId: string) => {
+  const fetchUserRole = useCallback(async (userId: string) => {
     setRoleError(false);
     try {
       const { data, error } = await supabase
@@ -73,6 +46,7 @@ export default function RootLayout() {
             .eq('user_id', userId)
             .maybeSingle();
             
+          if (useAuthStore.getState().session?.user.id !== userId) return;
           if (pharmacyData) {
             setIsApproved(pharmacyData.is_approved);
           } else {
@@ -94,9 +68,14 @@ export default function RootLayout() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [setRole, setIsApproved, setIsLoading]);
 
+  const activity = useSessionGuard(fetchUserRole);
   const [splashAnimationFinished, setSplashAnimationFinished] = useState(false);
+  const loading = isLoading || !splashAnimationFinished;
+  useEffect(() => {
+    if (packaged) void androidRequest('splash', {loading}).catch(() => {});
+  }, [loading]);
 
   useEffect(() => {
     if (isLoading || !splashAnimationFinished) return;
@@ -143,8 +122,11 @@ export default function RootLayout() {
     }
   }, [session, role, isApproved, segments, isLoading, isRegistering, isLoggingIn, splashAnimationFinished]);
 
-  if (isLoading || !splashAnimationFinished) {
-    return <AnimatedSplashScreen onAnimationEnd={() => setSplashAnimationFinished(true)} />;
+  if (loading) {
+    return <>
+      <StatusBar barStyle="light-content" backgroundColor="#007BFF" />
+      <AnimatedSplashScreen onAnimationEnd={() => setSplashAnimationFinished(true)} />
+    </>;
   }
 
   if (session && !role && segments[0] !== '(auth)') {
@@ -162,7 +144,23 @@ export default function RootLayout() {
     );
   }
 
-  return <Slot />;
+  return (
+    <View style={{flex:1}} onTouchStart={Platform.OS === 'web' ? undefined : activity}>
+      <StatusBar barStyle="dark-content" backgroundColor="#F9FAFB" />
+      <Stack screenOptions={{headerShown:false, animation:'none'}}>
+        <Stack.Screen name="(auth)" />
+        <Stack.Protected guard={!!session && role === 'customer'}>
+          <Stack.Screen name="(customer)" />
+        </Stack.Protected>
+        <Stack.Protected guard={!!session && role === 'pharmacy'}>
+          <Stack.Screen name="(pharmacy)" />
+        </Stack.Protected>
+        <Stack.Protected guard={!!session && role === 'admin'}>
+          <Stack.Screen name="(admin)" />
+        </Stack.Protected>
+      </Stack>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

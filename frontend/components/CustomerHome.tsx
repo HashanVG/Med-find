@@ -6,7 +6,6 @@ import { useCustomerArea } from '../hooks/useCustomerArea';
 import { useNearbyPharmacies } from '../hooks/useNearbyPharmacies';
 import { useAuthStore } from '../store/useAuthStore';
 import { useReminders } from './Reminders';
-import { useCustomerTabSpace } from '../hooks/useCustomerTabSpace';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
@@ -22,7 +21,6 @@ const sectionEntrance = (delay: number) =>
 export default function CustomerHome() {
   const { user } = useAuthStore();
   const openReminders = useReminders();
-  const paddingBottom = useCustomerTabSpace();
   const router = useRouter();
   const page = useRef<ScrollView>(null);
   const nearbyY = useRef(0);
@@ -101,7 +99,7 @@ export default function CustomerHome() {
   const getFirstName = (name?: string) => name ? name.split(' ')[0] : 'User';
 
   return (
-    <ScrollView ref={page} style={styles.container} contentContainerStyle={{ paddingBottom }} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={page} style={styles.container} contentContainerStyle={{ paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
       {/* Header Section */}
       <Animated.View entering={sectionEntrance(100)} style={styles.header}>
         <View style={styles.greetingRow}>

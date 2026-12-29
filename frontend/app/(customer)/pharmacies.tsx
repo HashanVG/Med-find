@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
     color: '#0F172A',
     outlineStyle: 'none' as any,
   },
-  list: { padding: 16, paddingBottom: 100 },
+  list: { padding: 16 },
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,

@@ -2,7 +2,8 @@ import { MessageBadge, MessagingProvider } from '../../components/Messaging';
 import React, { useEffect } from 'react';
 import { Tabs } from 'expo-router';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
-import { View, Text, Platform, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { TabBarFrame } from '../../components/TabBarFrame';
 import Animated, { 
   useAnimatedStyle, 
   withSpring, 
@@ -60,7 +61,7 @@ function TabBarItem({ isFocused, label, routeName, onPress }: any) {
 function CustomTabBar({ state, descriptors, navigation }: any) {
   if (state.routes[state.index]?.name === 'chat') return null;
   return (
-    <View style={styles.tabBarContainer}>
+    <TabBarFrame>
       <View style={styles.tabBar}>
         {state.routes.map((route: any, index: number) => {
           const { options } = descriptors[route.key];
@@ -88,7 +89,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
           );
         })}
       </View>
-    </View>
+    </TabBarFrame>
   );
 }
 
@@ -126,19 +127,6 @@ export default function PharmacyLayout() {
 }
 
 const styles = StyleSheet.create({
-  tabBarContainer: {
-    position: 'absolute',
-    bottom: Platform.OS === 'ios' ? 24 : 48,
-    left: 16,
-    right: 16,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    shadowColor: '#0066FF',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.15,
-    shadowRadius: 16,
-    elevation: 10,
-  },
   tabBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',

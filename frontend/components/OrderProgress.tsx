@@ -16,8 +16,9 @@ export type OrderState = {
   customer_id: string;
 };
 
-export default function OrderProgress({ order, seller, reload }: {
+export default function OrderProgress({ order, seller, reload, onReceived }: {
   order: OrderState; seller: boolean; reload: () => void;
+  onReceived?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -30,6 +31,7 @@ export default function OrderProgress({ order, seller, reload }: {
     try {
       const { error } = await advanceOrder(order.order_number, next);
       if (error) throw error;
+      if (next === 'received') onReceived?.();
       reload();
     } catch {
       setFailed(true);

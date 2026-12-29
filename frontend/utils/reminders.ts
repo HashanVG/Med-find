@@ -51,6 +51,40 @@ export function dueTime(e: Event, log: Schedule['log']) {
   const entry = log[e.key];
   return entry?.result === 'Snoozed' ? entry.recorded + 600000 : e.at;
 }
+export function removeCompleted(state: Schedule, today = dayKey()): Schedule {
+  const done = (event: Event) => {
+    const result = state.log[event.key]?.result;
+    return !!result && result !== 'Snoozed';
+  };
+  const plans = state.plans.filter(plan => {
+    if (!plan.end) return true;
+    if (plan.refill && !eventsOn(plan, plan.refill).filter(e => e.refill).every(done)) return true;
+    // Only the last selected weekday matters, even when the end date isn't selected.
+    for (let i = 0; i < 7; i++) {
+      const day = shift(plan.end, -i);
+      if (day < plan.start) break;
+      const last = eventsOn(plan, day).filter(e => !e.refill);
+      if (!last.length) continue;
+      if (day > today || !last.every(done)) return true;
+      const pendingSnooze = eventsOn(plan, shift(day, -1)).some(e =>
+        state.log[e.key]?.result === 'Snoozed' && dayKey(new Date(dueTime(e, state.log))) >= today);
+      return pendingSnooze;
+    }
+    return true;
+  });
+  return plans.length === state.plans.length ? state : { plans, log: state.log };
+}
+export function recentAlertKeys(state: Schedule, now: number) {
+  const today = dayKey(new Date(now));
+  const previous = shift(today, -1);
+  return state.plans.filter(p => p.alarm)
+    .flatMap(p => [...eventsOn(p, previous), ...eventsOn(p, today)])
+    .filter(e => {
+      const result = state.log[e.key]?.result;
+      const due = dueTime(e, state.log);
+      return (!result || result === 'Snoozed') && due <= now && now - due < 3600000;
+    }).map(e => e.key);
+}
 export function nextAlerts(state: Schedule, now: number, limit = 60) {
   const today = dayKey(new Date(now));
   const list: Event[] = [];

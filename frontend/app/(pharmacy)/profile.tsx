@@ -404,7 +404,6 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 16,
-    paddingBottom: 120,
   },
   loadingContainer: {
     flex: 1,

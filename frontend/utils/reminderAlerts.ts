@@ -1,20 +1,12 @@
 import { Platform } from 'react-native';
-import { nextAlerts, type Schedule } from './reminders';
+import { nextAlerts, recentAlertKeys, type Schedule } from './reminders';
 import type { NotificationResponse } from 'expo-notifications';
+import { androidRequest, packaged } from './androidDevice';
 
 const notifications: typeof import('./localNotifications') | null =
   Platform.OS === 'web' ? null : require('./localNotifications');
 const channel = 'medicine-reminders';
-const packaged = Platform.OS === 'web' && typeof window !== 'undefined' &&
-  window.location.origin === 'https://appassets.androidplatform.net';
 export const supportsAlerts = Platform.OS !== 'web' || packaged;
-async function androidRequest(path: string, data: unknown) {
-  const response = await fetch('/_device/' + path, {
-    headers: { 'X-Medi-Finder': encodeURIComponent(JSON.stringify(data)) }, cache: 'no-store'
-  });
-  if (!response.ok) throw new Error('Device request failed');
-  return response.json();
-}
 const prefix = 'medfind-reminder-';
 notifications?.setNotificationHandler({
   handleNotification: async () => ({
@@ -22,13 +14,21 @@ notifications?.setNotificationHandler({
   })
 });
 
-export function listenForAlerts(uid: string, onAlert: (key: string, action: string) => void) {
+export const exactWarning = 'Allow Alarms & reminders to ring on time while the app is closed.';
+export const notificationWarning = 'Allow notifications in Android settings to receive alerts.';
+export function openAlertSettings(exact: boolean) {
+  return androidRequest('alert-settings', {exact});
+}
+
+export function listenForAlerts(uid: string, onAlert: (key: string, action: string, recorded?: number) => void) {
   if (packaged) {
     let active = true;
     const receive = async () => {
       try {
         const data = await androidRequest('action', {uid});
-        if (active && data.key) onAlert(data.key, data.action);
+        for (const item of data) {
+          if (active && item.uid === uid && item.key) onAlert(item.key, item.action, item.recorded);
+        }
       } catch { /* The schedule remains available in the app. */ }
     };
     window.addEventListener('medifinder-alert', receive);
@@ -52,13 +52,15 @@ export function listenForAlerts(uid: string, onAlert: (key: string, action: stri
 async function reconcile(uid: string, state: Schedule, ask: boolean) {
   const api = notifications;
   if (packaged) {
-    const events = nextAlerts(state, Date.now(), 61);
+    const now = Date.now();
+    const events = nextAlerts(state, now, 61);
     const alerts = events.slice(0,60).map(({key,at,refill}) => ({key,at,refill}));
-    const status = await androidRequest('schedule', {uid, ask, alerts});
+    const status = await androidRequest('schedule', {uid, ask, alerts, recent: recentAlertKeys(state,now)});
     if (!alerts.length) return '';
-    if (!status.enabled) return 'Allow notifications in Android settings to receive alerts.';
+    if (!status.enabled) return notificationWarning;
+    if (!status.exact) return exactWarning;
     return events.length > 60 ? 'Next 60 alerts queued. Reopen the app before ' +
-      new Date(alerts[59].at).toLocaleString() + ' to schedule more.' : 'Phone alerts scheduled';
+      new Date(alerts[59].at).toLocaleString() + ' to schedule more.' : 'Next alarm · ' + new Date(alerts[0].at).toLocaleString();
   }
   if (!api) return 'Web schedule only. Set alerts on your phone.';
   const upcoming = nextAlerts(state, Date.now(), 61);

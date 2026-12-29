@@ -20,11 +20,12 @@ Copy-Item -LiteralPath frontend/assets/images/medi-finder.png -Destination "$w/r
 Copy-Item -LiteralPath frontend/assets/images/medi-finder-mark.png -Destination "$w/res/drawable-nodpi/pulse.png"
 '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/blue"/><foreground android:drawable="@drawable/pulse"/><monochrome android:drawable="@drawable/pulse"/></adaptive-icon>' | Set-Content "$w/res/mipmap-anydpi-v26/ic_launcher.xml" -Encoding ascii
 '<resources><color name="blue">#0066FF</color></resources>' | Set-Content "$w/res/values/colors.xml" -Encoding ascii
+Copy-Item -LiteralPath packaging/android/res/values/theme.xml -Destination "$w/res/values/theme.xml"
 & "$bt/aapt2.exe" compile --dir "$w/res" -o "$w/res.zip"
 Assert-ToolResult
 & "$bt/aapt2.exe" link -I $platform --manifest packaging/android/AndroidManifest.xml --java "$w" -o "$w/unsigned.apk" "$w/res.zip"
 Assert-ToolResult
-& javac -encoding UTF-8 --release 8 -classpath $platform -d "$w/classes" "$w/com/medifinder/app/R.java" packaging/android/MainActivity.java packaging/android/Alerts.java
+& javac -encoding UTF-8 --release 8 -classpath $platform -d "$w/classes" "$w/com/medifinder/app/R.java" packaging/android/MainActivity.java packaging/android/Alerts.java packaging/android/AlarmPlayer.java
 Assert-ToolResult
 & jar cf "$w/classes.jar" -C "$w/classes" .
 Assert-ToolResult
