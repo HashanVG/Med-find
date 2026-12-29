@@ -1,37 +1,39 @@
 {
   "expo": {
-    "name": "Med-find",
+    "name": "Medi Finder",
     "slug": "Med-find",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./frontend/assets/images/medi-finder.png",
     "scheme": "medfind",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./frontend/assets/images/medi-finder.png"
     },
     "android": {
+      "package": "com.medifinder.app",
+      "versionCode": 2,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#0066FF",
+        "foregroundImage": "./frontend/assets/images/medi-finder-mark.png",
+        "monochromeImage": "./frontend/assets/images/medi-finder-mark.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./frontend/assets/images/medi-finder.png"
     },
     "plugins": [
-      "expo-router",
+      "expo-notifications",
+      ["expo-router", { "root": "frontend/app" }],
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#0066FF",
           "android": {
-            "image": "./assets/images/splash-icon.png",
-            "imageWidth": 76
+            "image": "./frontend/assets/images/medi-finder-mark.png",
+            "imageWidth": 128
           }
         }
       ]

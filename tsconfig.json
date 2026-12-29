@@ -4,16 +4,17 @@
     "strict": true,
     "paths": {
       "@/*": [
-        "./src/*"
+        "./frontend/*"
       ],
-      "@/assets/*": [
-        "./assets/*"
+      "@backend/*": [
+        "./backend/*"
       ]
     }
   },
   "include": [
-    "**/*.ts",
-    "**/*.tsx",
+    "frontend/**/*.ts",
+    "frontend/**/*.tsx",
+    "backend/**/*.ts",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
   ]

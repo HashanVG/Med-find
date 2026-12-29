@@ -9,14 +9,12 @@ dist/
 web-build/
 expo-env.d.ts
 
-# Native
+# Native & Bundles
 .kotlin/
+.gradle/
+local.properties
 *.orig.*
-*.jks
-*.p8
-*.p12
-*.key
-*.mobileprovision
+*.jsbundle
 
 # Metro
 .metro-health-check*
@@ -25,10 +23,13 @@ expo-env.d.ts
 npm-debug.*
 yarn-debug.*
 yarn-error.*
+pnpm-debug.log*
+*.hprof
 
-# macOS
+# OS files
 .DS_Store
-*.pem
+Thumbs.db
+Desktop.ini
 
 # env files
 .env
@@ -45,12 +46,52 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
-example
-
 # generated native folders
 /ios
 /android
 
-# Backups and temp files
-src/app_backup/
+# Backups & temp files
+app_backup/
 *.bak
+*.log
+*.tmp
+/scratch/
+
+# Database & Supabase
+*.dump
+*.backup
+*.sql.gz
+/database/backups/
+/database/exports/
+**/supabase/.temp/
+**/supabase/.branches/
+
+# Testing
+coverage/
+
+# IDEs
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Signing, secrets & credentials
+credentials.json
+*.pem
+*.jks
+*.p8
+*.p12
+*.pfx
+*.key
+*.keystore
+*.mobileprovision
+*.dpapi
+/.signing.local/
+
+# Build outputs & releases
+*.apk
+*.aab
+*.ipa
+*.idsig
+/releases/
